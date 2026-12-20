@@ -21,15 +21,18 @@ v1 core implemented and tested:
   once), peers, peer tokens
 - Federation: signed hash-chained event log, peer-token-authenticated pull,
   key publication, account links
+- Outbound pull worker (`sync_interval_seconds`) with peer tokens sealed at
+  rest under the node encryption key
 - WebSocket push stream (`ws_listen`): peer-token auth per message, per-issuer
   hash-chain verification, ack replies; verified end to end with a WS client
 - JWE end-to-end content encryption (X25519 + HKDF-SHA256 + AES-256-GCM) with the
   X25519 public key published in discovery
 - HTTP layer served by veb; verified by `scripts/smoke.ps1`
 
-Not implemented yet (documented in the parent repo): an outbound WS dialer /
-sync worker, an SMS notifier, a full plugin host with out-of-process plugins,
-federation push over HTTP, TLS termination inside the daemon (use Caddy/Nginx).
+Not implemented yet (documented in the parent repo): an outbound WebSocket
+dialer for push, an SMS notifier, a full plugin host with out-of-process
+plugins, federation push over HTTP, TLS termination inside the daemon
+(use Caddy/Nginx).
 
 ## Layout
 

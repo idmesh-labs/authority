@@ -65,6 +65,10 @@ fn main() {
 		}
 		println('idmeshd: websocket stream on ws://${ws_addr.host}:${ws_addr.port}/federation/v1/stream')
 	}
+	if config.sync_interval_seconds > 0 {
+		idmesh.start_sync_worker(config.db_path, service.encryption_key, config.sync_interval_seconds)
+		println('idmeshd: sync worker every ${config.sync_interval_seconds}s')
+	}
 	mut app := &idmesh.App{
 		svc:        service
 		started_at: time.unix_now()

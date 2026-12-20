@@ -125,6 +125,20 @@ pub fn (mut s Store) peer_event_count(issuer string) !i64 {
 	return row_int(rows[0], 0)
 }
 
+// set_peer_outbound_token stores the sealed token used to call a peer.
+pub fn (mut s Store) set_peer_outbound_token(node_id string, encrypted_token string) ! {
+	s.db.exec('UPDATE peers SET outbound_token = ${q(encrypted_token)} WHERE node_id = ${q(node_id)};')!
+}
+
+// peer_outbound_token returns the sealed outbound token of a peer.
+pub fn (mut s Store) peer_outbound_token(node_id string) !string {
+	rows := s.db.exec('SELECT outbound_token FROM peers WHERE node_id = ${q(node_id)} LIMIT 1;')!
+	if rows.len == 0 || row_str(rows[0], 0) == '' {
+		return error('idmesh: no outbound token for peer ${node_id}')
+	}
+	return row_str(rows[0], 0)
+}
+
 // upsert_link inserts or updates an account link (ordered pair).
 pub fn (mut s Store) upsert_link(link AccountLink) ! {
 	s.db.exec('INSERT INTO links (a, b, iat, sig_a, sig_b, status)

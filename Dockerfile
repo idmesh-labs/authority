@@ -6,7 +6,7 @@ ARG V_VERSION=weekly.2026.50
 FROM debian:bookworm-slim AS build
 ARG V_VERSION
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git make gcc libc6-dev ca-certificates \
+ && apt-get install -y --no-install-recommends git make gcc libc6-dev libsqlite3-dev ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 RUN git clone --depth 1 --branch "${V_VERSION}" https://github.com/vlang/v /opt/v \
  && cd /opt/v && make

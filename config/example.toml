@@ -17,6 +17,10 @@ listen = "127.0.0.1:8080"
 # WebSocket push stream (empty disables it).
 ws_listen = "127.0.0.1:8081"
 
+# Pull peers every N seconds (0 disables the worker). Peers need an outbound
+# token set through the admin API.
+sync_interval_seconds = 0
+
 # Outside URL peers should use (proxy, VPN, tunnel). Empty means http://<listen>.
 advertise_url = ""
 

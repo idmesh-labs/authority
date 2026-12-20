@@ -34,6 +34,7 @@ pub mut:
 	smtp_password             string
 	smtp_starttls             bool
 	smtp_ssl                  bool
+	sync_interval_seconds     i64
 	demo                      bool
 }
 
@@ -59,6 +60,10 @@ pub fn load_config(path string) !Config {
 	config.smtp_from = env_or(config.smtp_from, 'IDMESH_SMTP_FROM')
 	config.smtp_username = env_or(config.smtp_username, 'IDMESH_SMTP_USERNAME')
 	config.smtp_password = env_or(config.smtp_password, 'IDMESH_SMTP_PASSWORD')
+	sync_env := os.getenv('IDMESH_SYNC_INTERVAL_SECONDS')
+	if sync_env != '' {
+		config.sync_interval_seconds = sync_env.i64()
+	}
 	if config.session_ttl_seconds == 0 {
 		config.session_ttl_seconds = defaults.session_ttl_seconds
 	}

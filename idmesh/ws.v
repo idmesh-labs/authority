@@ -35,7 +35,8 @@ struct WsEnvelope {
 	event      WireEvent
 }
 
-struct WireEvent {
+// WireEvent is one event as it travels between peers.
+pub struct WireEvent {
 	seq     i64
 	prev    string
 	typ     string @[json: 'type']
@@ -91,10 +92,7 @@ pub fn handle_ws_text(mut hub WsHub, text string) ![]string {
 		}
 		'event' {
 			stored := verify_peer_token(mut hub.svc.store, envelope.peer_token, 'events:write')!
-			if envelope.event.issuer != stored.peer_id {
-				return error('idmesh: issuer is not this peer')
-			}
-			store_peer_event(mut hub.svc.store, envelope.event)!
+			accept_peer_event(mut hub.svc.store, stored.peer_id, envelope.event)!
 			return ['{"kind":"ack","msg_id":"${envelope.msg_id}","seq":${envelope.event.seq}}']
 		}
 		'ping' {
@@ -106,8 +104,12 @@ pub fn handle_ws_text(mut hub WsHub, text string) ![]string {
 	}
 }
 
-// store_peer_event enforces the per-issuer hash chain before inserting.
-fn store_peer_event(mut store Store, wire WireEvent) ! {
+// accept_peer_event checks that the event belongs to the peer namespace and
+// enforces the per-issuer hash chain before inserting.
+pub fn accept_peer_event(mut store Store, peer_id string, wire WireEvent) ! {
+	if wire.issuer != peer_id {
+		return error('idmesh: issuer is not this peer')
+	}
 	payload := json2.encode(wire.payload, json2.EncoderOptions{})
 	previous := store.last_peer_event(wire.issuer) or { Event{} }
 	if wire.seq != previous.seq + 1 {

@@ -127,6 +127,7 @@ pub:
 	trust          string = 'full'
 	sync_mode      string = 'both'
 	push_transport string = 'ws'
+	outbound_token string
 }
 
 // PeerTokenResponse returns a credential once.
@@ -674,6 +675,17 @@ pub fn (mut app App) admin_add_peer(mut ctx Context) veb.Result {
 	}) or {
 		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
 	}
+	if input.outbound_token != '' {
+		if app.svc.encryption_key.public_key.len != 32 {
+			return error_result(mut ctx, .bad_request, 'invalid_request', 'encryption key is not configured')
+		}
+		encrypted := encrypt_peer_token(app.svc.encryption_key, input.outbound_token) or {
+			return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+		}
+		app.svc.store.set_peer_outbound_token(input.node_id, encrypted) or {
+			return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+		}
+	}
 	return ctx.json(StatusResponse{
 		status:  'ok'
 		storage: 'sqlite'
@@ -727,6 +739,30 @@ pub fn (mut app App) admin_confirm_mfa(mut ctx Context, uid string) veb.Result {
 	code := ctx.form['code'] or { '' }
 	app.svc.confirm_totp(uid, code) or {
 		return error_result(mut ctx, .bad_request, 'invalid_code', err.msg())
+	}
+	return ctx.json(StatusResponse{
+		status:  'ok'
+		storage: 'sqlite'
+	})
+}
+
+@['/admin/v1/peers/:node_id/outbound-token'; post]
+pub fn (mut app App) admin_peer_outbound_token(mut ctx Context, node_id string) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	token := ctx.form['token'] or { '' }
+	if token == '' {
+		return error_result(mut ctx, .bad_request, 'invalid_request', 'token is required')
+	}
+	if app.svc.encryption_key.public_key.len != 32 {
+		return error_result(mut ctx, .bad_request, 'invalid_request', 'encryption key is not configured')
+	}
+	encrypted := encrypt_peer_token(app.svc.encryption_key, token) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	app.svc.store.set_peer_outbound_token(node_id, encrypted) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
 	}
 	return ctx.json(StatusResponse{
 		status:  'ok'
