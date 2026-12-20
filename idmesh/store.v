@@ -92,7 +92,7 @@ fn (mut s Store) migrate() ! {
 			node_id TEXT PRIMARY KEY, url TEXT NOT NULL, trust TEXT NOT NULL DEFAULT 'full',
 			sync_mode TEXT NOT NULL DEFAULT 'both', push_transport TEXT NOT NULL DEFAULT 'ws',
 			status TEXT NOT NULL DEFAULT 'pending', last_seen INTEGER NOT NULL DEFAULT 0,
-			outbound_token TEXT NOT NULL DEFAULT '')",
+			outbound_token TEXT NOT NULL DEFAULT '', push_cursor INTEGER NOT NULL DEFAULT 0)",
 		'CREATE TABLE IF NOT EXISTS peer_events (
 			issuer TEXT NOT NULL, seq INTEGER NOT NULL, type TEXT NOT NULL, iat TEXT NOT NULL,
 			payload TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL, sig TEXT NOT NULL,
@@ -112,6 +112,9 @@ fn (mut s Store) migrate() ! {
 	peer_columns := s.db.exec('PRAGMA table_info(peers);')!
 	if !peer_columns.any(row_str(it, 1) == 'outbound_token') {
 		s.db.exec("ALTER TABLE peers ADD COLUMN outbound_token TEXT NOT NULL DEFAULT '';")!
+	}
+	if !peer_columns.any(row_str(it, 1) == 'push_cursor') {
+		s.db.exec('ALTER TABLE peers ADD COLUMN push_cursor INTEGER NOT NULL DEFAULT 0;')!
 	}
 	rows := s.db.exec('SELECT version FROM schema_version LIMIT 1;')!
 	if rows.len == 0 {

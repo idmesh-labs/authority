@@ -105,20 +105,27 @@ pub fn handle_ws_text(mut hub WsHub, text string) ![]string {
 }
 
 // accept_peer_event checks that the event belongs to the peer namespace and
-// enforces the per-issuer hash chain before inserting.
+// enforces the per-issuer hash chain before inserting. Re-sending an already
+// stored event is an idempotent success; a conflicting one is an error.
 pub fn accept_peer_event(mut store Store, peer_id string, wire WireEvent) ! {
 	if wire.issuer != peer_id {
 		return error('idmesh: issuer is not this peer')
 	}
 	payload := json2.encode(wire.payload, json2.EncoderOptions{})
+	hash := sha256.hexhash('${wire.issuer}|${wire.typ}|${wire.iat}|${payload}|${wire.prev}')
 	previous := store.last_peer_event(wire.issuer) or { Event{} }
+	if wire.seq == previous.seq {
+		if hash == previous.hash {
+			return
+		}
+		return error('idmesh: conflicting event at seq ${wire.seq}')
+	}
 	if wire.seq != previous.seq + 1 {
 		return error('idmesh: event sequence gap (got ${wire.seq}, expected ${previous.seq + 1})')
 	}
 	if wire.prev != previous.hash {
 		return error('idmesh: event chain mismatch')
 	}
-	hash := sha256.hexhash('${wire.issuer}|${wire.typ}|${wire.iat}|${payload}|${wire.prev}')
 	store.insert_peer_event(Event{
 		seq:     wire.seq
 		issuer:  wire.issuer

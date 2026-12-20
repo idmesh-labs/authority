@@ -139,6 +139,20 @@ pub fn (mut s Store) peer_outbound_token(node_id string) !string {
 	return row_str(rows[0], 0)
 }
 
+// peer_push_cursor is the last local event seq pushed to a peer.
+pub fn (mut s Store) peer_push_cursor(node_id string) !i64 {
+	rows := s.db.exec('SELECT push_cursor FROM peers WHERE node_id = ${q(node_id)} LIMIT 1;')!
+	if rows.len == 0 {
+		return 0
+	}
+	return row_int(rows[0], 0)
+}
+
+// set_peer_push_cursor records how far a peer has been pushed.
+pub fn (mut s Store) set_peer_push_cursor(node_id string, seq i64) ! {
+	s.db.exec('UPDATE peers SET push_cursor = ${seq} WHERE node_id = ${q(node_id)};')!
+}
+
 // upsert_link inserts or updates an account link (ordered pair).
 pub fn (mut s Store) upsert_link(link AccountLink) ! {
 	s.db.exec('INSERT INTO links (a, b, iat, sig_a, sig_b, status)

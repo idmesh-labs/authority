@@ -94,17 +94,17 @@ pub fn sync_once(transport PeerTransport, mut store Store, encryption Encryption
 	return total
 }
 
-// start_sync_worker runs sync_once every interval in a background thread.
-// It opens its own database connection (never shares a sqlite handle across
-// threads) and is disabled when interval_seconds is 0.
-pub fn start_sync_worker(db_path string, encryption EncryptionKeyPair, interval_seconds i64) {
+// start_sync_worker runs one pull and one push round every interval in a
+// background thread. It opens its own database connection (never shares a
+// sqlite handle across threads) and is disabled when interval_seconds is 0.
+pub fn start_sync_worker(db_path string, encryption EncryptionKeyPair, node_id string, interval_seconds i64) {
 	if interval_seconds <= 0 {
 		return
 	}
-	spawn sync_loop(db_path, encryption, interval_seconds)
+	spawn sync_loop(db_path, encryption, node_id, interval_seconds)
 }
 
-fn sync_loop(db_path string, encryption EncryptionKeyPair, interval_seconds i64) {
+fn sync_loop(db_path string, encryption EncryptionKeyPair, node_id string, interval_seconds i64) {
 	mut store := open_store(db_path) or {
 		eprintln('idmesh sync: ${err.msg()}')
 		return
@@ -114,12 +114,16 @@ fn sync_loop(db_path string, encryption EncryptionKeyPair, interval_seconds i64)
 	}
 	for {
 		time.sleep(interval_seconds * time.second)
-		transferred := sync_once(NetPeerTransport{}, mut store, encryption) or {
+		pulled := sync_once(NetPeerTransport{}, mut store, encryption) or {
 			eprintln('idmesh sync: ${err.msg()}')
 			0
 		}
-		if transferred > 0 {
-			println('idmesh sync: pulled ${transferred} events')
+		pushed := push_once(mut store, encryption, node_id) or {
+			eprintln('idmesh sync: ${err.msg()}')
+			0
+		}
+		if pulled > 0 || pushed > 0 {
+			println('idmesh sync: pulled ${pulled}, pushed ${pushed} events')
 		}
 	}
 }
