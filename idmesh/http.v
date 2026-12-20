@@ -340,10 +340,6 @@ pub fn (mut app App) login(mut ctx Context) veb.Result {
 	session := app.svc.create_session(user, amr) or {
 		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
 	}
-	code := app.svc.issue_code(request, user, session) or {
-		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
-	}
-	app.svc.store.consume_auth_request(request.id) or {}
 	ctx.set_cookie(http.Cookie{
 		name:      'idmesh_session'
 		value:     session.id
@@ -358,6 +354,94 @@ pub fn (mut app App) login(mut ctx Context) veb.Result {
 		ip:      ctx.ip()
 		outcome: 'success'
 	}) or {}
+	// Consent is collected before a code is issued.
+	return ctx.redirect('/oauth/consent?request_id=${urllib.query_escape(request.id)}',
+		veb.RedirectParams{
+			typ: .see_other
+		})
+}
+
+fn consent_page_html(request AuthRequest, client Client, username string) string {
+	scopes := if request.scope == '' { []string{} } else { request.scope.split(' ') }
+	mut scope_items := ''
+	for scope in scopes {
+		scope_items += '<li><code>${html_escape_text(scope)}</code></li>'
+	}
+	if scope_items == '' {
+		scope_items = '<li><code>openid</code></li>'
+	}
+	return '<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Authorize ${html_escape_text(client.name)}</title>
+<style>body{font-family:system-ui,sans-serif;max-width:420px;margin:10vh auto;padding:0 1rem}
+button{padding:.6rem 1rem;margin:.3rem .3rem .3rem 0}</style></head><body>
+<h1>Continue to ${html_escape_text(client.name)}</h1>
+<p>Signed in as <strong>${html_escape_text(username)}</strong>.</p>
+<p><code>${html_escape_text(client.client_id)}</code> is asking for:</p>
+<ul>${scope_items}</ul>
+<form method="post" action="/oauth/consent">
+<input type="hidden" name="request_id" value="${request.id}">
+<button name="decision" value="approve" type="submit">Approve</button>
+<button name="decision" value="deny" type="submit">Deny</button>
+</form></body></html>'
+}
+
+fn html_escape_text(value string) string {
+	return value.replace_each(['&', '&amp;', '<', '&lt;', '>', '&gt;', '"', '&quot;', "'", '&#39;'])
+}
+
+fn session_from_cookie(mut app App, cookie string) ?Session {
+	return app.svc.store.find_session(cookie) or { return none }
+}
+
+@['/oauth/consent'; get]
+pub fn (mut app App) consent(mut ctx Context) veb.Result {
+	request_id := ctx.query['request_id'] or { '' }
+	request := app.svc.store.find_auth_request(request_id) or {
+		return error_result(mut ctx, .bad_request, 'invalid_request', 'authorization request expired')
+	}
+	cookie := ctx.get_cookie('idmesh_session') or {
+		return error_result(mut ctx, .unauthorized, 'login_required', 'sign in first')
+	}
+	session := session_from_cookie(mut app, cookie) or {
+		return error_result(mut ctx, .unauthorized, 'login_required', 'session expired')
+	}
+	user := app.svc.store.find_user_by_id(session.user_id) or {
+		return error_result(mut ctx, .unauthorized, 'login_required', 'unknown session user')
+	}
+	client := app.svc.store.find_client(request.client_id) or {
+		return error_result(mut ctx, .bad_request, 'invalid_client', 'unknown client')
+	}
+	ctx.set_content_type('text/html; charset=utf-8')
+	return ctx.html(consent_page_html(request, client, user.username))
+}
+
+@['/oauth/consent'; post]
+pub fn (mut app App) consent_submit(mut ctx Context) veb.Result {
+	request_id := ctx.form['request_id'] or { '' }
+	decision := ctx.form['decision'] or { 'deny' }
+	request := app.svc.store.find_auth_request(request_id) or {
+		return error_result(mut ctx, .bad_request, 'invalid_request', 'authorization request expired')
+	}
+	cookie := ctx.get_cookie('idmesh_session') or {
+		return error_result(mut ctx, .unauthorized, 'login_required', 'sign in first')
+	}
+	session := session_from_cookie(mut app, cookie) or {
+		return error_result(mut ctx, .unauthorized, 'login_required', 'session expired')
+	}
+	user := app.svc.store.find_user_by_id(session.user_id) or {
+		return error_result(mut ctx, .unauthorized, 'login_required', 'unknown session user')
+	}
+	if decision != 'approve' {
+		app.svc.store.consume_auth_request(request.id) or {}
+		return ctx.redirect('${request.redirect_uri}?error=access_denied&state=${urllib.query_escape(request.state)}',
+			veb.RedirectParams{
+				typ: .found
+			})
+	}
+	code := app.svc.issue_code(request, user, session) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	app.svc.store.consume_auth_request(request.id) or {}
 	return redirect_with_code(mut ctx, request, code)
 }
 

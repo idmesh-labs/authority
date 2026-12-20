@@ -14,6 +14,7 @@ v1 core implemented and tested:
 - Magic-link login through a pluggable `Notifier` (console sink and SMTP)
 - OAuth2 authorization code flow with mandatory PKCE (S256), refresh-token
   rotation with reuse detection, revocation, userinfo
+- Consent page before a code is issued, bound to the browser session
 - Browser sessions with `HttpOnly` cookies
 - Layered rate limiting on login and magic-link endpoints
 - Admin API: users (including TOTP enrollment), clients (secret returned
@@ -28,8 +29,7 @@ v1 core implemented and tested:
 
 Not implemented yet (documented in the parent repo): an outbound WS dialer /
 sync worker, an SMS notifier, a full plugin host with out-of-process plugins,
-the consent page, federation push over HTTP, TLS termination inside the daemon
-(use Caddy/Nginx).
+federation push over HTTP, TLS termination inside the daemon (use Caddy/Nginx).
 
 ## Layout
 
