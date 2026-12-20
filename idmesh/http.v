@@ -58,6 +58,7 @@ pub:
 	node_id               string
 	display_name          string
 	keys                  []JwkResponse
+	encryption_keys       []JwkResponse
 	endpoints             map[string]string
 	max_staleness_seconds i64
 }
@@ -155,6 +156,19 @@ pub fn (app &App) base_url() string {
 	return 'http://${app.svc.config.listen}'
 }
 
+// encryption_jwk publishes the X25519 key used for peer-to-peer JWE.
+pub fn encryption_jwk(pair EncryptionKeyPair) JwkResponse {
+	x := base64.url_encode(pair.public_key)
+	return JwkResponse{
+		kty: 'OKP'
+		crv: 'X25519'
+		x:   x
+		kid: 'enc-${x[..12]}'
+		alg: 'ECDH-ES'
+		use: 'enc'
+	}
+}
+
 fn error_result(mut ctx Context, status http.Status, code string, description string) veb.Result {
 	ctx.res.set_status(status)
 	return ctx.json(ErrorResponse{
@@ -193,10 +207,16 @@ pub fn (app &App) readyz(mut ctx Context) veb.Result {
 @['/.well-known/identity-node.json'; get]
 pub fn (app &App) node_metadata(mut ctx Context) veb.Result {
 	base := app.base_url()
+	encryption_keys := if app.svc.encryption_key.public_key.len == 32 {
+		[encryption_jwk(app.svc.encryption_key)]
+	} else {
+		[]JwkResponse{}
+	}
 	return ctx.json(NodeMetadataResponse{
 		node_id:               app.svc.config.node_id
 		display_name:          app.svc.config.node_name
 		keys:                  [public_jwk(app.svc.key)]
+		encryption_keys:       encryption_keys
 		endpoints:             {
 			'authorize': '${base}/oauth/authorize'
 			'token':     '${base}/oauth/token'

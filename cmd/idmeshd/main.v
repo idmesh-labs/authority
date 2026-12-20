@@ -34,7 +34,12 @@ fn main() {
 		eprintln('idmeshd: ${err.msg()}')
 		exit(1)
 	}
-	service := idmesh.new_service(store, key, config)
+	mut service := idmesh.new_service(store, key, config)
+	service.encryption_key = idmesh.load_or_create_encryption_key(os.join_path(config.data_dir,
+		'node.enc.key')) or {
+		eprintln('idmeshd: ${err.msg()}')
+		exit(1)
+	}
 	mut app := &idmesh.App{
 		svc:        service
 		started_at: time.unix_now()

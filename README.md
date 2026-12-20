@@ -18,13 +18,14 @@ v1 core implemented and tested:
 - Layered rate limiting on login and magic-link endpoints
 - Admin API: users, clients (secret returned once), peers, peer tokens
 - Federation: signed hash-chained event log, peer-token-authenticated pull,
-  key publication
+  key publication, account links
+- JWE end-to-end content encryption (X25519 + HKDF-SHA256 + AES-256-GCM) with the
+  X25519 public key published in discovery
 - HTTP layer served by veb; verified by `scripts/smoke.ps1`
 
 Not implemented yet (documented in the parent repo): WebSocket push stream,
-JWE end-to-end encryption, SMTP/SMS notifiers, a full plugin host with
-out-of-process plugins, the consent page, an account-link table and API,
-federation push, TLS termination inside the daemon (use Caddy/Nginx).
+SMTP/SMS notifiers, a full plugin host with out-of-process plugins, the consent
+page, federation push, TLS termination inside the daemon (use Caddy/Nginx).
 
 ## Layout
 
