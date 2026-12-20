@@ -64,6 +64,11 @@ sms_endpoint = ""
 sms_from = "idmesh"
 sms_api_key = ""
 
+# Out-of-process auth-method plugin (registered as "http"; select it with
+# second_factor = "http"). It receives { fqid, code } and answers { ok, amr }.
+auth_plugin_url = ""
+auth_plugin_secret = ""
+
 # Planned but not implemented in v1 (kept here as the target configuration):
 # [peers], [sync], [plugins], [security.rate_limit], [tls], [notify.*]
 # See docs/architecture.md and docs/transport.md in the parent repository.

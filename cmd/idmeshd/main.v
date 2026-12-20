@@ -97,6 +97,13 @@ fn main() {
 		}
 		println('idmeshd: websocket stream on ws://${ws_addr.host}:${ws_addr.port}/federation/v1/stream')
 	}
+	if config.auth_plugin_url != '' {
+		service.plugins.register_auth_method(idmesh.HttpAuthMethod{
+			url:           config.auth_plugin_url
+			shared_secret: config.auth_plugin_secret
+			transport:     idmesh.NetAuthPluginTransport{}
+		}) or { eprintln('idmeshd: ${err.msg()}') }
+	}
 	if config.sync_interval_seconds > 0 {
 		idmesh.start_sync_worker(config.db_path, service.encryption_key, config.node_id,
 			config.sync_interval_seconds)
