@@ -3,6 +3,7 @@
 module idmesh
 
 import encoding.base64
+import json2
 import net.http
 import net.urllib
 import time
@@ -796,6 +797,28 @@ pub fn (mut app App) federation_events(mut ctx Context) veb.Result {
 	has_more := events.len == limit
 	body := '{"events":[${items.join(',')}],"next":${next},"has_more":${has_more}}'
 	return ctx.send_response_to_client('application/json', body)
+}
+
+// PushAck confirms a stored peer event.
+pub struct PushAck {
+pub:
+	seq i64
+}
+
+@['/federation/v1/events'; post]
+pub fn (mut app App) federation_push(mut ctx Context) veb.Result {
+	peer := peer_from_header(mut app, ctx.get_header(.authorization) or { '' }, 'events:write') or {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'valid peer token required')
+	}
+	wire := json2.decode[WireEvent](ctx.req.data, json2.DecoderOptions{}) or {
+		return error_result(mut ctx, .bad_request, 'invalid_request', err.msg())
+	}
+	accept_peer_event(mut app.svc.store, peer.peer_id, wire) or {
+		return error_result(mut ctx, .bad_request, 'invalid_event', err.msg())
+	}
+	return ctx.json(PushAck{
+		seq: wire.seq
+	})
 }
 
 fn event_json(event Event) string {

@@ -30,12 +30,14 @@ v1 core implemented and tested:
   idempotent retries
 - WebSocket push stream (`ws_listen`): peer-token auth per message, per-issuer
   hash-chain verification, ack replies; verified end to end with a WS client
+- HTTP event push (`POST /federation/v1/events`), peer-token authenticated,
+  idempotent, sharing the same verification as the stream
 - JWE end-to-end content encryption (X25519 + HKDF-SHA256 + AES-256-GCM) with the
   X25519 public key published in discovery
 - HTTP layer served by veb; verified by `scripts/smoke.ps1`
 
-Not implemented yet (documented in the parent repo): federation push over
-HTTP, TLS termination inside the daemon (use Caddy/Nginx).
+Not implemented yet (documented in the parent repo): TLS termination inside
+the daemon (use Caddy/Nginx).
 
 ## Layout
 
