@@ -1,0 +1,626 @@
+// HTTP layer (veb). Routes parse requests, call the service and render
+// responses; all logic lives in auth_service.v and federation.v.
+module idmesh
+
+import encoding.base64
+import net.http
+import net.urllib
+import time
+import veb
+
+// App is the veb application state.
+pub struct App {
+pub mut:
+	svc        Service
+	started_at i64
+}
+
+// Context is the veb request context.
+pub struct Context {
+	veb.Context
+}
+
+// ErrorResponse is the JSON error envelope.
+pub struct ErrorResponse {
+pub:
+	error             string
+	error_description string
+}
+
+// StatusResponse is the readiness payload.
+pub struct StatusResponse {
+pub:
+	status  string
+	storage string
+}
+
+// JwkResponse is a public key in JWK form.
+pub struct JwkResponse {
+pub:
+	kty string
+	crv string
+	x   string
+	kid string
+	alg string
+	use string
+}
+
+// JwksResponse is the key set.
+pub struct JwksResponse {
+pub:
+	keys []JwkResponse
+}
+
+// NodeMetadataResponse is the discovery document.
+pub struct NodeMetadataResponse {
+pub:
+	node_id               string
+	display_name          string
+	keys                  []JwkResponse
+	endpoints             map[string]string
+	max_staleness_seconds i64
+}
+
+// OidcConfigurationResponse is the OIDC discovery document.
+pub struct OidcConfigurationResponse {
+pub:
+	issuer                           string
+	authorization_endpoint           string
+	token_endpoint                   string
+	jwks_uri                         string
+	userinfo_endpoint                string
+	response_types_supported         []string
+	grant_types_supported            []string
+	code_challenge_methods_supported []string
+	scopes_supported                 []string
+}
+
+// UserResponse is the public view of a user.
+pub struct UserResponse {
+pub:
+	uid          string
+	fqid         string
+	username     string
+	display_name string
+	email        string
+	status       string
+	mfa_enabled  bool
+}
+
+// CreateUserInput is the admin request body.
+pub struct CreateUserInput {
+pub:
+	username     string
+	display_name string
+	email        string
+	password     string
+}
+
+// ClientResponse is the public view of a client.
+pub struct ClientResponse {
+pub:
+	client_id     string
+	name          string
+	redirect_uris []string
+	scopes        []string
+	require_mfa   bool
+	client_secret string
+}
+
+// CreateClientInput is the admin request body.
+pub struct CreateClientInput {
+pub:
+	client_id     string
+	name          string
+	redirect_uris []string
+	scopes        []string
+	require_mfa   bool
+}
+
+// PeerInput is the admin request body.
+pub struct PeerInput {
+pub:
+	node_id        string
+	url            string
+	trust          string = 'full'
+	sync_mode      string = 'both'
+	push_transport string = 'ws'
+}
+
+// PeerTokenResponse returns a credential once.
+pub struct PeerTokenResponse {
+pub:
+	peer_token string
+	expires_at i64
+}
+
+// public_jwk returns the public part of the node key.
+pub fn public_jwk(key KeyPair) JwkResponse {
+	return JwkResponse{
+		kty: 'OKP'
+		crv: 'Ed25519'
+		x:   base64.url_encode(key.public_key)
+		kid: key.kid
+		alg: 'EdDSA'
+		use: 'sig'
+	}
+}
+
+// base_url is the outside URL of this node.
+pub fn (app &App) base_url() string {
+	if app.svc.config.advertise_url != '' {
+		return app.svc.config.advertise_url.trim_right('/')
+	}
+	return 'http://${app.svc.config.listen}'
+}
+
+fn error_result(mut ctx Context, status http.Status, code string, description string) veb.Result {
+	ctx.res.set_status(status)
+	return ctx.json(ErrorResponse{
+		error:             code
+		error_description: description
+	})
+}
+
+fn require_admin(app &App, header string) bool {
+	if app.svc.config.admin_token == '' {
+		return false
+	}
+	return constant_time_equals(header, app.svc.config.admin_token)
+}
+
+// admin_header is the value handlers pass to require_admin.
+fn admin_header(ctx &Context) string {
+	return ctx.get_custom_header('X-Admin-Token') or { '' }
+}
+
+// --- health and discovery ---
+
+@['/healthz'; get]
+pub fn (app &App) healthz(mut ctx Context) veb.Result {
+	return ctx.text('ok')
+}
+
+@['/readyz'; get]
+pub fn (app &App) readyz(mut ctx Context) veb.Result {
+	return ctx.json(StatusResponse{
+		status:  'ok'
+		storage: 'sqlite'
+	})
+}
+
+@['/.well-known/identity-node.json'; get]
+pub fn (app &App) node_metadata(mut ctx Context) veb.Result {
+	base := app.base_url()
+	return ctx.json(NodeMetadataResponse{
+		node_id:               app.svc.config.node_id
+		display_name:          app.svc.config.node_name
+		keys:                  [public_jwk(app.svc.key)]
+		endpoints:             {
+			'authorize': '${base}/oauth/authorize'
+			'token':     '${base}/oauth/token'
+			'jwks':      '${base}/oauth/jwks.json'
+			'userinfo':  '${base}/userinfo'
+			'events':    '${base}/federation/v1/events'
+			'stream':    '${base.replace('http', 'ws')}/federation/v1/stream'
+			'links':     '${base}/federation/v1/links'
+		}
+		max_staleness_seconds: 86400
+	})
+}
+
+@['/.well-known/openid-configuration'; get]
+pub fn (app &App) oidc_configuration(mut ctx Context) veb.Result {
+	base := app.base_url()
+	return ctx.json(OidcConfigurationResponse{
+		issuer:                           app.svc.config.node_id
+		authorization_endpoint:           '${base}/oauth/authorize'
+		token_endpoint:                   '${base}/oauth/token'
+		jwks_uri:                         '${base}/oauth/jwks.json'
+		userinfo_endpoint:                '${base}/userinfo'
+		response_types_supported:         ['code']
+		grant_types_supported:            ['authorization_code', 'refresh_token']
+		code_challenge_methods_supported: ['S256']
+		scopes_supported:                 ['openid', 'profile', 'email']
+	})
+}
+
+@['/oauth/jwks.json'; get]
+pub fn (app &App) jwks(mut ctx Context) veb.Result {
+	return ctx.json(JwksResponse{
+		keys: [public_jwk(app.svc.key)]
+	})
+}
+
+// --- authorization code flow ---
+
+fn login_page(request AuthRequest, error_text string) string {
+	error_html := if error_text == '' {
+		''
+	} else {
+		'<p class="error">${error_text}</p>'
+	}
+	return '<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sign in</title>
+<style>body{font-family:system-ui,sans-serif;max-width:360px;margin:10vh auto;padding:0 1rem}
+input,button{width:100%;padding:.6rem;margin:.3rem 0;box-sizing:border-box}
+.error{color:#b00020}</style></head><body>
+<h1>Sign in</h1>${error_html}
+<form method="post" action="/oauth/login">
+<input type="hidden" name="request_id" value="${request.id}">
+<input name="username" placeholder="Username" autocomplete="username" required>
+<input name="password" type="password" placeholder="Password" autocomplete="current-password" required>
+<input name="otp" placeholder="One-time code (if MFA)" inputmode="numeric">
+<button type="submit">Continue</button>
+</form></body></html>'
+}
+
+fn redirect_with_code(mut ctx Context, request AuthRequest, code string) veb.Result {
+	target := '${request.redirect_uri}?code=${urllib.query_escape(code)}&state=${urllib.query_escape(request.state)}'
+	return ctx.redirect(target, veb.RedirectParams{
+		typ: .found
+	})
+}
+
+@['/oauth/authorize'; get]
+pub fn (mut app App) authorize(mut ctx Context) veb.Result {
+	client_id := ctx.query['client_id'] or { '' }
+	redirect_uri := ctx.query['redirect_uri'] or { '' }
+	state := ctx.query['state'] or { '' }
+	nonce := ctx.query['nonce'] or { '' }
+	challenge := ctx.query['code_challenge'] or { '' }
+	scope := ctx.query['scope'] or { 'openid' }
+	response_type := ctx.query['response_type'] or { 'code' }
+	if client_id == '' || redirect_uri == '' || response_type != 'code' {
+		return error_result(mut ctx, .bad_request, 'invalid_request', 'client_id, redirect_uri and response_type=code are required')
+	}
+	request := app.svc.create_auth_request(client_id, redirect_uri, state, nonce, challenge, scope) or {
+		return error_result(mut ctx, .bad_request, 'invalid_request', err.msg())
+	}
+	// Existing authority session: issue the code without asking again.
+	if cookie := ctx.get_cookie('idmesh_session') {
+		if session := app.svc.store.find_session(cookie) {
+			if user := app.svc.store.find_user_by_id(session.user_id) {
+				code := app.svc.issue_code(request, user, session) or {
+					return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+				}
+				app.svc.store.consume_auth_request(request.id) or {}
+				return redirect_with_code(mut ctx, request, code)
+			}
+		}
+	}
+	ctx.set_content_type('text/html; charset=utf-8')
+	return ctx.html(login_page(request, ''))
+}
+
+@['/oauth/login'; post]
+pub fn (mut app App) login(mut ctx Context) veb.Result {
+	request_id := ctx.form['request_id'] or { '' }
+	request := app.svc.store.find_auth_request(request_id) or {
+		return error_result(mut ctx, .bad_request, 'invalid_request', 'authorization request expired')
+	}
+	username := ctx.form['username'] or { '' }
+	password := ctx.form['password'] or { '' }
+	otp := ctx.form['otp'] or { '' }
+	user := app.svc.authenticate(username, password, otp) or {
+		ctx.set_content_type('text/html; charset=utf-8')
+		return ctx.html(login_page(request, err.msg()))
+	}
+	amr := if user.mfa_enabled { ['pwd', 'otp'] } else { ['pwd'] }
+	session := app.svc.create_session(user, amr) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	code := app.svc.issue_code(request, user, session) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	app.svc.store.consume_auth_request(request.id) or {}
+	ctx.set_cookie(http.Cookie{
+		name:      'idmesh_session'
+		value:     session.id
+		path:      '/'
+		http_only: true
+		same_site: .same_site_lax_mode
+	})
+	app.svc.store.audit(AuditRecord{
+		actor:   user.fqid
+		action:  'login'
+		target:  request.client_id
+		ip:      ctx.ip()
+		outcome: 'success'
+	}) or {}
+	return redirect_with_code(mut ctx, request, code)
+}
+
+@['/oauth/token'; post]
+pub fn (mut app App) token(mut ctx Context) veb.Result {
+	grant_type := ctx.form['grant_type'] or { '' }
+	client_id := ctx.form['client_id'] or { '' }
+	match grant_type {
+		'authorization_code' {
+			code := ctx.form['code'] or { '' }
+			verifier := ctx.form['code_verifier'] or { '' }
+			redirect_uri := ctx.form['redirect_uri'] or { '' }
+			tokens := app.svc.exchange_code(code, verifier, client_id, redirect_uri) or {
+				ctx.res.set_status(.bad_request)
+				return ctx.json(ErrorResponse{
+					error:             'invalid_grant'
+					error_description: err.msg()
+				})
+			}
+			return ctx.json(tokens)
+		}
+		'refresh_token' {
+			refresh_token := ctx.form['refresh_token'] or { '' }
+			tokens := app.svc.refresh(refresh_token, client_id) or {
+				ctx.res.set_status(.bad_request)
+				return ctx.json(ErrorResponse{
+					error:             'invalid_grant'
+					error_description: err.msg()
+				})
+			}
+			return ctx.json(tokens)
+		}
+		else {
+			ctx.res.set_status(.bad_request)
+			return ctx.json(ErrorResponse{
+				error:             'unsupported_grant_type'
+				error_description: 'expected authorization_code or refresh_token'
+			})
+		}
+	}
+}
+
+@['/userinfo'; get]
+pub fn (mut app App) userinfo(mut ctx Context) veb.Result {
+	header := ctx.get_header(.authorization) or { '' }
+	token := bearer_value(header) or {
+		return error_result(mut ctx, .unauthorized, 'invalid_token', 'missing bearer token')
+	}
+	info := app.svc.userinfo(token) or {
+		return error_result(mut ctx, .unauthorized, 'invalid_token', err.msg())
+	}
+	return ctx.json(info)
+}
+
+@['/oauth/revoke'; post]
+pub fn (mut app App) revoke(mut ctx Context) veb.Result {
+	token := ctx.form['token'] or { '' }
+	app.svc.revoke(token) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	return ctx.text('')
+}
+
+// --- admin API ---
+
+fn user_response(user User) UserResponse {
+	return UserResponse{
+		uid:          user.id
+		fqid:         user.fqid
+		username:     user.username
+		display_name: user.display_name
+		email:        user.email
+		status:       user.status
+		mfa_enabled:  user.mfa_enabled
+	}
+}
+
+@['/admin/v1/users'; get]
+pub fn (mut app App) admin_list_users(mut ctx Context) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	users := app.svc.store.list_users(100) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	return ctx.json(users.map(user_response(it)))
+}
+
+@['/admin/v1/users'; post]
+pub fn (mut app App) admin_create_user(mut ctx Context) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	input := ctx.bind[CreateUserInput]() or {
+		return error_result(mut ctx, .bad_request, 'invalid_request', err.msg())
+	}
+	if input.username == '' || input.password == '' {
+		return error_result(mut ctx, .bad_request, 'invalid_request', 'username and password are required')
+	}
+	hash := hash_password(input.password) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	user := app.svc.store.create_user(User{
+		id:            random_token() or { '' }
+		fqid:          '${input.username}@${app.svc.config.node_id}'
+		username:      input.username
+		display_name:  input.display_name
+		email:         input.email
+		status:        'active'
+		password_hash: hash
+		created_at:    time.unix_now()
+	}) or {
+		return error_result(mut ctx, .conflict, 'conflict', err.msg())
+	}
+	append_event(mut app.svc.store, app.svc.key, app.svc.config.node_id, 'user.create', '{"fqid":"${user.fqid}"}') or {}
+	app.svc.store.audit(AuditRecord{
+		actor:   'admin'
+		action:  'user.create'
+		target:  user.fqid
+		outcome: 'success'
+	}) or {}
+	return ctx.json(user_response(user))
+}
+
+@['/admin/v1/clients'; get]
+pub fn (mut app App) admin_list_clients(mut ctx Context) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	clients := app.svc.store.list_clients() or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	return ctx.json(clients.map(ClientResponse{
+		client_id:     it.client_id
+		name:          it.name
+		redirect_uris: it.redirect_uris
+		scopes:        it.scopes
+		require_mfa:   it.require_mfa
+	}))
+}
+
+@['/admin/v1/clients'; post]
+pub fn (mut app App) admin_create_client(mut ctx Context) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	input := ctx.bind[CreateClientInput]() or {
+		return error_result(mut ctx, .bad_request, 'invalid_request', err.msg())
+	}
+	if input.client_id == '' || input.redirect_uris.len == 0 {
+		return error_result(mut ctx, .bad_request, 'invalid_request', 'client_id and redirect_uris are required')
+	}
+	secret := random_token() or { '' }
+	client := app.svc.store.create_client(Client{
+		client_id:     input.client_id
+		name:          input.name
+		secret_hash:   hash_token(secret)
+		redirect_uris: input.redirect_uris
+		scopes:        input.scopes
+		require_mfa:   input.require_mfa
+	}) or {
+		return error_result(mut ctx, .conflict, 'conflict', err.msg())
+	}
+	return ctx.json(ClientResponse{
+		client_id:     client.client_id
+		name:          client.name
+		redirect_uris: client.redirect_uris
+		scopes:        client.scopes
+		require_mfa:   client.require_mfa
+		client_secret: secret
+	})
+}
+
+@['/admin/v1/peers'; get]
+pub fn (mut app App) admin_list_peers(mut ctx Context) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	peers := app.svc.store.list_peers() or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	return ctx.json(peers)
+}
+
+@['/admin/v1/peers'; post]
+pub fn (mut app App) admin_add_peer(mut ctx Context) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	input := ctx.bind[PeerInput]() or {
+		return error_result(mut ctx, .bad_request, 'invalid_request', err.msg())
+	}
+	if input.node_id == '' || input.url == '' {
+		return error_result(mut ctx, .bad_request, 'invalid_request', 'node_id and url are required')
+	}
+	app.svc.store.upsert_peer(Peer{
+		node_id:        input.node_id
+		url:            input.url
+		trust:          input.trust
+		sync_mode:      input.sync_mode
+		push_transport: input.push_transport
+	}) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	return ctx.json(StatusResponse{
+		status:  'ok'
+		storage: 'sqlite'
+	})
+}
+
+@['/admin/v1/peers/:node_id/token'; post]
+pub fn (mut app App) admin_peer_token(mut ctx Context, node_id string) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	token := create_peer_token(mut app.svc.store, node_id, ['events:read', 'events:write', 'links:read'], 3600) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	return ctx.json(PeerTokenResponse{
+		peer_token: token
+		expires_at: time.unix_now() + 3600
+	})
+}
+
+// --- federation ---
+
+fn peer_from_header(mut app App, header string, scope string) ?PeerToken {
+	token := bearer_value(header) or { return none }
+	return verify_peer_token(mut app.svc.store, token, scope) or { return none }
+}
+
+@['/federation/v1/events'; get]
+pub fn (mut app App) federation_events(mut ctx Context) veb.Result {
+	if _ := peer_from_header(mut app, ctx.get_header(.authorization) or { '' }, 'events:read') {
+	} else {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'valid peer token required')
+	}
+	since := (ctx.query['since'] or { '0' }).i64()
+	limit := (ctx.query['limit'] or { '100' }).int()
+	events := app.svc.store.events_since(since, limit) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	mut items := []string{}
+	for event in events {
+		items << event_json(event)
+	}
+	next := if events.len > 0 { events[events.len - 1].seq } else { since }
+	has_more := events.len == limit
+	body := '{"events":[${items.join(',')}],"next":${next},"has_more":${has_more}}'
+	return ctx.send_response_to_client('application/json', body)
+}
+
+fn event_json(event Event) string {
+	return '{"seq":${event.seq},"prev":"${event.prev}","type":"${event.typ}","issuer":"${event.issuer}","iat":"${event.iat}","payload":${event.payload},"sig":"${event.sig}"}'
+}
+
+@['/federation/v1/keys'; get]
+pub fn (mut app App) federation_keys(mut ctx Context) veb.Result {
+	if _ := peer_from_header(mut app, ctx.get_header(.authorization) or { '' }, 'keys:read') {
+	} else {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'valid peer token required')
+	}
+	return ctx.json(NodeKeysResponse{
+		node_id:    app.svc.config.node_id
+		signing:    [public_jwk(app.svc.key)]
+		encryption: []
+	})
+}
+
+// NodeKeysResponse is the peer key document.
+pub struct NodeKeysResponse {
+pub:
+	node_id    string
+	signing    []JwkResponse
+	encryption []JwkResponse
+}
+
+@['/federation/v1/links'; get]
+pub fn (mut app App) federation_links(mut ctx Context) veb.Result {
+	if _ := peer_from_header(mut app, ctx.get_header(.authorization) or { '' }, 'links:read') {
+	} else {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'valid peer token required')
+	}
+	// v1: links are derived from the signed event log.
+	fqid := ctx.query['fqid'] or { '' }
+	events := app.svc.store.events_since(0, 1000) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	mut items := []string{}
+	for event in events {
+		if event.typ == 'account.link' && (fqid == '' || event.payload.contains(fqid)) {
+			items << event.payload
+		}
+	}
+	return ctx.send_response_to_client('application/json', '[${items.join(',')}]')
+}

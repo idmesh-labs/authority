@@ -1,61 +1,122 @@
 # idmesh-authority
 
-The independent identity authority of idmesh: a daemon (`idmeshd`) and a control
-CLI (`idmeshctl`), written in V with veb.
+The independent identity authority of idmesh: a daemon (`idmeshd`) and a
+control CLI (`idmeshctl`), written in V with veb and SQLite.
 
-**Status: Phase 1 skeleton.** The daemons parse their arguments and exit; the
-HTTP API, storage and federation land in the next phases.
+## Status
+
+v1 core implemented and tested:
+
+- SQLite storage with a `Store` interface, WAL, and one audited SQL-quoting
+  boundary
+- Ed25519 node key, JWS (EdDSA) access tokens, JWKS
+- Password login (Argon2id) and TOTP second factor
+- OAuth2 authorization code flow with mandatory PKCE (S256), refresh-token
+  rotation with reuse detection, revocation, userinfo
+- Browser sessions with `HttpOnly` cookies
+- Admin API: users, clients (secret returned once), peers, peer tokens
+- Federation: signed hash-chained event log, peer-token-authenticated pull,
+  key publication
+- HTTP layer served by veb; verified by `scripts/smoke.ps1`
+
+Not implemented yet (documented in the parent repo): WebSocket push stream,
+JWE end-to-end encryption, magic links / email / SMS notifiers, plugin host,
+consent page, account-link table, rate limiting, TLS termination inside the
+daemon (use Caddy/Nginx), console UI.
 
 ## Layout
 
 ```
-cmd/idmeshd/          authority daemon
-cmd/idmeshctl/        control CLI (keys, certs, trust bundles, peers, backup)
-config/example.toml   documented configuration
-Dockerfile            multi-stage build (V pinned by tag)
+idmesh/            the authority module (module idmesh)
+  config.v         TOML + env configuration
+  models.v         domain models
+  store.v          SQLite schema and user/client/session persistence
+  store_oauth.v    authorization requests, codes, refresh tokens
+  store_federation.v event log and peers
+  keys.v           Ed25519 node key (file, 0600 on Unix)
+  password.v       Argon2id
+  totp.v           TOTP (RFC 6238)
+  tokens.v         opaque tokens + hashing
+  auth_jwt.v       signing and verifying access tokens
+  auth_service.v   authentication and OAuth service layer
+  federation.v     event log signing, peer tokens
+  http.v           veb routes (OAuth, userinfo, admin, federation)
+cmd/idmeshd/       daemon
+cmd/idmeshctl/     control CLI (health check today, key/trust tools later)
+config/example.toml
+scripts/smoke.ps1
+Dockerfile
 ```
 
 ## Build and run
 
-```sh
-v run cmd/idmeshd
-v run cmd/idmeshctl --help
+Requires V 0.5.x.
 
-# or build binaries
+```sh
 v -o idmeshd cmd/idmeshd
 v -o idmeshctl cmd/idmeshctl
+
+# set an admin token first
+$env:IDMESH_ADMIN_TOKEN = 'change-me'   # Windows
+# export IDMESH_ADMIN_TOKEN=change-me    # Linux
+
+./idmeshd --config config/example.toml
 ```
 
-The V compiler must be 0.5.x or newer.
+Then:
 
-## Modes
+```sh
+curl http://127.0.0.1:8080/healthz
+curl http://127.0.0.1:8080/.well-known/identity-node.json
+curl http://127.0.0.1:8080/oauth/jwks.json
+```
 
-| Mode | Authenticates users | Own user store | Business data |
-| --- | --- | --- | --- |
-| `authority` | yes | yes | no |
-| `system` | own users only | host system DB | yes |
-| `hybrid` | yes | yes | yes |
-| `relay` | no | no | no |
+Create the first user and client:
 
-An authority can be deployed standalone, as a sidecar, or embedded through the
-V SDK. The protocol is identical.
+```sh
+curl -X POST -H "X-Admin-Token: change-me" -H "Content-Type: application/json" \
+  -d '{"username":"alice","password":"secret12345","display_name":"Alice"}' \
+  http://127.0.0.1:8080/admin/v1/users
 
-## Storage
+curl -X POST -H "X-Admin-Token: change-me" -H "Content-Type: application/json" \
+  -d '{"client_id":"shop","name":"Shop","redirect_uris":["http://shop.local/cb"]}' \
+  http://127.0.0.1:8080/admin/v1/clients
+```
 
-SQLite only in v1 (`db.sqlite`), behind a `Store` interface. Data lives in
-`/data` in Docker; WAL is enabled. Backup with `idmeshctl backup` once the
-command lands.
+The client secret is returned once. Then open `/oauth/authorize` with
+`client_id`, `redirect_uri`, `state`, `code_challenge` (S256) and
+`code_challenge_method=S256`, sign in, and redeem the code at `/oauth/token`.
+
+## Tests
+
+```sh
+v test idmesh        # store, crypto, OAuth service, federation, config (5 files)
+```
+
+The HTTP layer is covered by the smoke script (Windows) and the curl commands
+above:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/smoke.ps1
+```
 
 ## Docker
 
 ```sh
 docker build -t idmesh/authority .
-docker run -p 8080:8080 -v idmesh-data:/data idmesh/authority
+docker run -p 8080:8080 -v idmesh-data:/data \
+  -e IDMESH_ADMIN_TOKEN=change-me idmesh/authority
 ```
 
-The image builds V at the pinned `V_VERSION` tag, then compiles `idmeshd` and
-`idmeshctl` in `-prod` mode. Runtime dependencies: `libsqlite3`, CA
-certificates.
+Runtime dependencies: `libsqlite3`, CA certificates. Build pins V with
+`V_VERSION`.
+
+## Data and keys
+
+- SQLite database: `data/idmesh.db` (WAL).
+- Node signing key: `data/node.key` (0600 on Unix, separate from the DB).
+- Back up both, with separate custody for the key.
+- FQIDs are `username@<node_id>` in v1, e.g. `alice@idm:s1.corp`.
 
 ## Documentation
 
@@ -63,13 +124,5 @@ certificates.
 - [Protocol](../docs/protocol.md)
 - [Transport](../docs/transport.md)
 - [Security](../docs/security.md)
-- [Plugin development](../docs/plugin-development.md)
 - [Deployment](../docs/deployment.md)
 - OpenAPI: [idmesh-spec](../idmesh-spec/openapi)
-
-## Roadmap
-
-- Phase 2: storage, users, sessions, password auth, JWKS, OAuth2 code + PKCE.
-- Phase 3: MFA, magic link, SMTP notifier, admin API.
-- Phase 4: event log, peers, trust bundle, WebSocket push, revocation, JWE.
-- Phase 7: full OpenAPI conformance and the demo mesh.

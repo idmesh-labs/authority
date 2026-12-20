@@ -1,0 +1,103 @@
+// Persistence for the federation log and peers.
+module idmesh
+
+import db.sqlite
+
+// insert_event appends a row and returns it with the assigned seq.
+pub fn (mut s Store) insert_event(event Event) !Event {
+	s.db.exec('INSERT INTO events (issuer, type, iat, payload, prev, hash, sig)
+		VALUES (${q(event.issuer)}, ${q(event.typ)}, ${q(event.iat)}, ${q(event.payload)}, ${q(event.prev)}, ${q(event.hash)}, ${q(event.sig)});')!
+	mut inserted := event
+	inserted.seq = s.db.last_id()
+	return inserted
+}
+
+fn event_from_row(row sqlite.Row) Event {
+	return Event{
+		seq:     row_int(row, 0)
+		issuer:  row_str(row, 1)
+		typ:     row_str(row, 2)
+		iat:     row_str(row, 3)
+		payload: row_str(row, 4)
+		prev:    row_str(row, 5)
+		hash:    row_str(row, 6)
+		sig:     row_str(row, 7)
+	}
+}
+
+// last_event returns the newest event, or an error when the log is empty.
+pub fn (mut s Store) last_event() !Event {
+	rows := s.db.exec('SELECT seq, issuer, type, iat, payload, prev, hash, sig FROM events ORDER BY seq DESC LIMIT 1;')!
+	if rows.len == 0 {
+		return error('idmesh: empty event log')
+	}
+	return event_from_row(rows[0])
+}
+
+// events_since returns up to `limit` events after a cursor.
+pub fn (mut s Store) events_since(cursor i64, limit int) ![]Event {
+	rows := s.db.exec('SELECT seq, issuer, type, iat, payload, prev, hash, sig FROM events
+		WHERE seq > ${cursor} ORDER BY seq LIMIT ${limit};')!
+	return rows.map(event_from_row(it))
+}
+
+// upsert_peer inserts or updates a trusted peer.
+pub fn (mut s Store) upsert_peer(peer Peer) ! {
+	s.db.exec('INSERT INTO peers (node_id, url, trust, sync_mode, push_transport, status, last_seen)
+		VALUES (${q(peer.node_id)}, ${q(peer.url)}, ${q(peer.trust)}, ${q(peer.sync_mode)}, ${q(peer.push_transport)}, ${q(peer.status)}, ${peer.last_seen})
+		ON CONFLICT(node_id) DO UPDATE SET url = excluded.url, trust = excluded.trust,
+		sync_mode = excluded.sync_mode, push_transport = excluded.push_transport, status = excluded.status;')!
+}
+
+fn peer_from_row(row sqlite.Row) Peer {
+	return Peer{
+		node_id:        row_str(row, 0)
+		url:            row_str(row, 1)
+		trust:          row_str(row, 2)
+		sync_mode:      row_str(row, 3)
+		push_transport: row_str(row, 4)
+		status:         row_str(row, 5)
+		last_seen:      row_int(row, 6)
+	}
+}
+
+// list_peers returns all peers.
+pub fn (mut s Store) list_peers() ![]Peer {
+	rows := s.db.exec('SELECT node_id, url, trust, sync_mode, push_transport, status, last_seen FROM peers ORDER BY node_id;')!
+	return rows.map(peer_from_row(it))
+}
+
+// remove_peer deletes a peer and revokes its tokens.
+pub fn (mut s Store) remove_peer(node_id string) ! {
+	s.db.exec('DELETE FROM peers WHERE node_id = ${q(node_id)};')!
+	s.db.exec('UPDATE peer_tokens SET revoked = 1 WHERE peer_id = ${q(node_id)};')!
+}
+
+// create_peer_token stores a hashed peer credential.
+pub fn (mut s Store) create_peer_token(token PeerToken) ! {
+	s.db.exec('INSERT INTO peer_tokens (token_hash, peer_id, scopes, expires_at, revoked)
+		VALUES (${q(token.token_hash)}, ${q(token.peer_id)}, ${q(token.scopes.join(' '))}, ${token.expires_at}, ${int(token.revoked)});')!
+}
+
+// find_peer_token returns a stored peer credential.
+pub fn (mut s Store) find_peer_token(token_hash string) !PeerToken {
+	rows := s.db.exec('SELECT token_hash, peer_id, scopes, expires_at, revoked FROM peer_tokens
+		WHERE token_hash = ${q(token_hash)} LIMIT 1;')!
+	if rows.len == 0 {
+		return error('idmesh: unknown peer token')
+	}
+	row := rows[0]
+	scopes := row_str(row, 2)
+	return PeerToken{
+		token_hash: row_str(row, 0)
+		peer_id:    row_str(row, 1)
+		scopes:     if scopes == '' { []string{} } else { scopes.split(' ') }
+		expires_at: row_int(row, 3)
+		revoked:    row_str(row, 4) == '1'
+	}
+}
+
+// revoke_peer_tokens revokes every token of a peer.
+pub fn (mut s Store) revoke_peer_tokens(peer_id string) ! {
+	s.db.exec('UPDATE peer_tokens SET revoked = 1 WHERE peer_id = ${q(peer_id)};')!
+}
