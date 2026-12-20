@@ -1,0 +1,87 @@
+# idmesh authority configuration (example)
+#
+# Environment variables override file values with the IDMESH_ prefix,
+# e.g. IDMESH_NODE_ID, IDMESH_LISTEN, IDMESH_STORAGE_DSN.
+
+[node]
+id = "idm:s1.corp"                      # opaque, stable, independent of DNS/IP
+name = "Sales identity authority"
+mode = "authority"                     # authority | system | hybrid | relay
+listen = "0.0.0.0:8080"
+advertise_url = "http://10.20.30.40:8080"
+public_url = ""                        # optional outside URL (tunnel, VPN)
+trusted_proxies = ["10.0.0.0/8", "127.0.0.1"]
+
+[storage]
+driver = "sqlite"                      # sqlite (only backend in v1)
+dsn = "file:/data/idmesh.db"
+busy_timeout_ms = 5000
+
+[tls]
+mode = "off"                           # off | internal | acme | files
+cert = ""
+key = ""
+ca = ""
+
+[sync]
+default_mode = "both"                  # pull | push | both
+push_transport = "ws"                  # ws | http | relay | none
+pull_interval = "60s"
+max_staleness = "24h"
+forward_events = false                 # transitive forwarding (off by default)
+forward_hop_limit = 1
+
+[peers.s2]
+url = "http://10.20.30.41:8080"         # IP:port is first-class
+trust = "full"                         # full | limited
+sync_mode = "both"
+push_transport = "ws"
+ws_dial = "auto"                       # auto | always | never
+transport = "direct"                   # direct | relay
+relay = ""
+
+[auth]
+first_factors = ["password", "magic_link"]   # enabled plugins
+second_factors = ["totp", "email_otp"]
+require_mfa = "admins"                  # never | admins | all | group:<name>
+session_ttl = "12h"
+access_token_ttl = "10m"
+refresh_token_ttl = "720h"
+clock_skew = "5m"
+
+[auth.oauth2]
+enabled = true
+pkce_required = true
+device_flow = true
+token_exchange = true
+
+[security]
+app_encryption = "jwe"                  # none | jwe (end-to-end between peers)
+request_timeout = "15s"
+ws_idle_timeout = "90s"
+outbox_max_attempts = 20
+password_min_length = 12
+
+[security.rate_limit]
+login = "5/min"
+otp_verify = "3/5m"
+magic_link = "5/15m"
+federation = "120/min"
+ws_messages = "300/min"
+
+[notify.email]
+driver = "smtp"
+host = "mail.corp.local"
+port = 587
+from = "identity@corp.local"
+
+[notify.sms]
+driver = "http"
+endpoint = "https://sms-gw.corp.local/send"
+
+[notify.console]
+enabled = true                         # dev/demo sink, logs messages
+
+[plugins]
+auth_dirs = ["./plugins"]
+notifiers = ["smtp", "sms", "console"]

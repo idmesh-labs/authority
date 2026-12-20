@@ -1,0 +1,19 @@
+# Binaries
+/idmeshd
+/idmeshctl
+/idmeshd.exe
+/idmeshctl.exe
+*.exe
+
+# Runtime state
+/data/
+*.db
+*.db-wal
+*.db-shm
+
+# Local config and secrets
+*.local.toml
+*.pem
+*.key
+/pki/
+/trust/
