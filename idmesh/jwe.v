@@ -9,7 +9,6 @@ import crypto.aes
 import crypto.hkdf
 import crypto.rand
 import crypto.sha256
-import crypto.x25519
 import encoding.base64
 import os
 
@@ -25,11 +24,10 @@ pub:
 
 // generate_encryption_key creates a fresh X25519 key pair.
 pub fn generate_encryption_key() !EncryptionKeyPair {
-	private := x25519.PrivateKey.new()!
-	public := private.public_key()!
+	private := rand.bytes(32)!
 	return EncryptionKeyPair{
-		public_key:  public.bytes()!
-		private_key: private.bytes()!
+		public_key:  x25519_public_key(private)!
+		private_key: private
 	}
 }
 
@@ -41,10 +39,8 @@ pub fn load_or_create_encryption_key(path string) !EncryptionKeyPair {
 		if raw.len != 32 {
 			return error('idmesh: invalid encryption key file ${path}')
 		}
-		private := x25519.PrivateKey.new_from_seed(raw)!
-		public := private.public_key()!
 		return EncryptionKeyPair{
-			public_key:  public.bytes()!
+			public_key:  x25519_public_key(raw)!
 			private_key: raw
 		}
 	}
@@ -62,15 +58,14 @@ pub fn jwe_encrypt(recipient_public []u8, plaintext []u8) !string {
 	if recipient_public.len != 32 {
 		return error('idmesh: invalid recipient encryption key')
 	}
-	ephemeral := x25519.PrivateKey.new()!
-	ephemeral_public := ephemeral.public_key()!
-	recipient := x25519.PublicKey.new_from_bytes(recipient_public)!
-	shared := x25519.derive_shared_secret(ephemeral, recipient, x25519.SharedOpts{})!
-	key := hkdf.key(sha256.new, shared, ephemeral_public.bytes()!, jwe_info, 32)!
+	ephemeral_private := rand.bytes(32)!
+	ephemeral_public := x25519_public_key(ephemeral_private)!
+	shared_secret := x25519_scalarmult(ephemeral_private, recipient_public)!
+	key := hkdf.key(sha256.new, shared_secret, ephemeral_public, jwe_info, 32)!
 	nonce := rand.bytes(12)!
 	gcm := aes.new_aes_gcm(key)!
 	sealed := gcm.encrypt(plaintext, nonce, []u8{})!
-	return '${jwe_prefix}.${base64.url_encode(ephemeral_public.bytes()!)}.${base64.url_encode(nonce)}.${base64.url_encode(sealed)}'
+	return '${jwe_prefix}.${base64.url_encode(ephemeral_public)}.${base64.url_encode(nonce)}.${base64.url_encode(sealed)}'
 }
 
 // jwe_decrypt decrypts a payload with the recipient's private key.
@@ -85,10 +80,8 @@ pub fn jwe_decrypt(private_key []u8, payload string) ![]u8 {
 	if ephemeral_public.len != 32 || nonce.len != 12 {
 		return error('idmesh: malformed JWE')
 	}
-	local := x25519.PrivateKey.new_from_seed(private_key)!
-	remote := x25519.PublicKey.new_from_bytes(ephemeral_public)!
-	shared := x25519.derive_shared_secret(local, remote, x25519.SharedOpts{})!
-	key := hkdf.key(sha256.new, shared, ephemeral_public, jwe_info, 32)!
+	shared_secret := x25519_scalarmult(private_key, ephemeral_public)!
+	key := hkdf.key(sha256.new, shared_secret, ephemeral_public, jwe_info, 32)!
 	gcm := aes.new_aes_gcm(key)!
 	return gcm.decrypt(sealed, nonce, []u8{})
 }
