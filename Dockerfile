@@ -27,5 +27,7 @@ COPY --from=build /out/idmeshctl /usr/local/bin/idmeshctl
 USER idmesh
 VOLUME /data
 EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --retries=5 \
+  CMD ["idmeshctl", "health", "--url", "http://127.0.0.1:8080"]
 ENTRYPOINT ["idmeshd"]
 CMD ["--config", "/data/config.toml"]
