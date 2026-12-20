@@ -10,7 +10,8 @@ v1 core implemented and tested:
 - SQLite storage with a `Store` interface, WAL, and one audited SQL-quoting
   boundary
 - Ed25519 node key, JWS (EdDSA) access tokens, JWKS
-- Password login (Argon2id) and TOTP second factor
+- Password login (Argon2id); second factors are auth-method plugins selected
+  by config, with TOTP built in
 - Magic-link login through a pluggable `Notifier` registry: console, SMTP and
   an out-of-process webhook plugin, several active at once
 - OAuth2 authorization code flow with mandatory PKCE (S256), refresh-token
@@ -32,9 +33,9 @@ v1 core implemented and tested:
   X25519 public key published in discovery
 - HTTP layer served by veb; verified by `scripts/smoke.ps1`
 
-Not implemented yet (documented in the parent repo): an SMS notifier, a full
-plugin host with out-of-process plugins, federation push over HTTP, TLS
-termination inside the daemon (use Caddy/Nginx).
+Not implemented yet (documented in the parent repo): an SMS notifier,
+out-of-process *auth* plugins (notifiers already support that), federation
+push over HTTP, TLS termination inside the daemon (use Caddy/Nginx).
 
 ## Layout
 

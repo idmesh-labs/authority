@@ -15,16 +15,21 @@ pub mut:
 	key            KeyPair
 	config         Config
 	notifiers      []Notifier
+	plugins        PluginHost
 	encryption_key EncryptionKeyPair
 }
 
-// new_service builds a service with the console notifier.
+// new_service builds a service with the console notifier and the built-in
+// auth methods registered.
 pub fn new_service(store Store, key KeyPair, config Config) Service {
+	mut plugins := new_plugin_host()
+	plugins.register_auth_method(TotpMethod{}) or {}
 	return Service{
 		store:     store
 		key:       key
 		config:    config
 		notifiers: [ConsoleNotifier{}]
+		plugins:   plugins
 	}
 }
 
@@ -78,7 +83,18 @@ pub fn (mut svc Service) authenticate(username string, password string, otp stri
 		if otp == '' {
 			return error('idmesh: second factor required')
 		}
-		if !verify_totp(user.totp_secret, otp, 1) {
+		method := svc.plugins.auth_method(svc.config.second_factor) or {
+			return error('idmesh: second factor method unavailable')
+		}
+		result := method.verify(AuthContext{
+			user:     user
+			response: AuthResponse{
+				code: otp
+			}
+		}) or {
+			return error('idmesh: invalid second factor')
+		}
+		if !result.ok {
 			return error('idmesh: invalid second factor')
 		}
 	}

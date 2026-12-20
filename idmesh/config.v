@@ -19,14 +19,15 @@ pub mut:
 	db_path                   string
 	key_path                  string
 	admin_token               string
-	session_ttl_seconds       i64 = 12 * 3600
-	access_token_ttl_seconds  i64 = 600
-	refresh_token_ttl_seconds i64 = 30 * 86400
-	code_ttl_seconds          i64 = 60
-	auth_request_ttl_seconds  i64 = 600
-	magic_link_ttl_seconds    i64 = 600
-	login_rate_limit          int = 10
-	magic_rate_limit          int = 5
+	session_ttl_seconds       i64    = 12 * 3600
+	access_token_ttl_seconds  i64    = 600
+	refresh_token_ttl_seconds i64    = 30 * 86400
+	code_ttl_seconds          i64    = 60
+	auth_request_ttl_seconds  i64    = 600
+	magic_link_ttl_seconds    i64    = 600
+	second_factor             string = 'totp'
+	login_rate_limit          int    = 10
+	magic_rate_limit          int    = 5
 	smtp_host                 string
 	smtp_port                 int = 587
 	smtp_from                 string

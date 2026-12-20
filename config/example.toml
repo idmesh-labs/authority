@@ -38,6 +38,8 @@ refresh_token_ttl_seconds = 2592000
 code_ttl_seconds = 60
 auth_request_ttl_seconds = 600
 magic_link_ttl_seconds = 600
+# Registered auth-method plugin used as the second factor (built-in: totp).
+second_factor = "totp"
 login_rate_limit = 10
 magic_rate_limit = 5
 
