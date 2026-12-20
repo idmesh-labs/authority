@@ -67,6 +67,16 @@ fn main() {
 					}
 				}
 			}
+			'sms' {
+				if config.sms_endpoint != '' {
+					notifiers << idmesh.SmsNotifier{
+						endpoint:  config.sms_endpoint
+						from:      config.sms_from
+						api_key:   config.sms_api_key
+						transport: idmesh.NetNotifyTransport{}
+					}
+				}
+			}
 			else {}
 		}
 	}

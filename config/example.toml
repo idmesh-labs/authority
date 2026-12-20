@@ -59,6 +59,11 @@ smtp_ssl = false
 # Out-of-process webhook plugin: receives JSON notifications.
 webhook_url = ""
 
+# SMS gateway (JSON contract: from, to, text).
+sms_endpoint = ""
+sms_from = "idmesh"
+sms_api_key = ""
+
 # Planned but not implemented in v1 (kept here as the target configuration):
 # [peers], [sync], [plugins], [security.rate_limit], [tls], [notify.*]
 # See docs/architecture.md and docs/transport.md in the parent repository.

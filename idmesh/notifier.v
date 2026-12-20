@@ -35,17 +35,24 @@ pub fn (n ConsoleNotifier) send(msg Message) ! {
 	println(msg.body)
 }
 
-// NotifyTransport is the HTTP seam of the webhook plugin (mockable in tests).
+// NotifyTransport is the HTTP seam of HTTP-based notifier plugins
+// (mockable in tests).
 pub interface NotifyTransport {
-	post(url string, body string) !int
+	post(url string, headers map[string]string, body string) !int
 }
 
 // NetNotifyTransport posts with net.http.
 pub struct NetNotifyTransport {}
 
 // post sends a JSON body and returns the HTTP status.
-pub fn (t NetNotifyTransport) post(url string, body string) !int {
-	resp := http.post_json(url, body)!
+pub fn (t NetNotifyTransport) post(url string, headers map[string]string, body string) !int {
+	header := http.new_custom_header_from_map(headers)!
+	resp := http.fetch(http.FetchConfig{
+		url:    url
+		method: .post
+		header: header
+		data:   body
+	})!
 	return resp.status_code
 }
 
@@ -79,9 +86,52 @@ pub fn (n WebhookNotifier) send(msg Message) ! {
 		subject: msg.subject
 		body:    msg.body
 	}, json2.EncoderOptions{})
-	status := n.transport.post(n.url, body)!
+	status := n.transport.post(n.url, {
+		'Content-Type': 'application/json'
+	}, body)!
 	if status < 200 || status >= 300 {
 		return error('idmesh: webhook returned HTTP ${status}')
+	}
+}
+
+// SmsPayload is the JSON sent to an SMS gateway.
+pub struct SmsPayload {
+pub:
+	from string
+	to   string
+	text string
+}
+
+// SmsNotifier delivers one-time codes through an HTTP SMS gateway.
+// The gateway API differs per provider; this is the documented JSON contract.
+pub struct SmsNotifier {
+pub:
+	endpoint  string
+	from      string
+	api_key   string
+	transport NotifyTransport
+}
+
+// name identifies the notifier.
+pub fn (n SmsNotifier) name() string {
+	return 'sms'
+}
+
+// send posts one SMS to the gateway.
+pub fn (n SmsNotifier) send(msg Message) ! {
+	body := json2.encode(SmsPayload{
+		from: n.from
+		to:   msg.to
+		text: msg.body
+	}, json2.EncoderOptions{})
+	mut headers := map[string]string{}
+	headers['Content-Type'] = 'application/json'
+	if n.api_key != '' {
+		headers['Authorization'] = 'Bearer ${n.api_key}'
+	}
+	status := n.transport.post(n.endpoint, headers, body)!
+	if status < 200 || status >= 300 {
+		return error('idmesh: sms gateway returned HTTP ${status}')
 	}
 }
 
