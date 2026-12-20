@@ -34,6 +34,8 @@ pub mut:
 	smtp_password             string
 	smtp_starttls             bool
 	smtp_ssl                  bool
+	notifiers                 string = 'console'
+	webhook_url               string
 	sync_interval_seconds     i64
 	demo                      bool
 }
@@ -60,6 +62,8 @@ pub fn load_config(path string) !Config {
 	config.smtp_from = env_or(config.smtp_from, 'IDMESH_SMTP_FROM')
 	config.smtp_username = env_or(config.smtp_username, 'IDMESH_SMTP_USERNAME')
 	config.smtp_password = env_or(config.smtp_password, 'IDMESH_SMTP_PASSWORD')
+	config.notifiers = env_or(config.notifiers, 'IDMESH_NOTIFIERS')
+	config.webhook_url = env_or(config.webhook_url, 'IDMESH_WEBHOOK_URL')
 	sync_env := os.getenv('IDMESH_SYNC_INTERVAL_SECONDS')
 	if sync_env != '' {
 		config.sync_interval_seconds = sync_env.i64()

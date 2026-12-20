@@ -11,7 +11,8 @@ v1 core implemented and tested:
   boundary
 - Ed25519 node key, JWS (EdDSA) access tokens, JWKS
 - Password login (Argon2id) and TOTP second factor
-- Magic-link login through a pluggable `Notifier` (console sink and SMTP)
+- Magic-link login through a pluggable `Notifier` registry: console, SMTP and
+  an out-of-process webhook plugin, several active at once
 - OAuth2 authorization code flow with mandatory PKCE (S256), refresh-token
   rotation with reuse detection, revocation, userinfo
 - Consent page before a code is issued, bound to the browser session

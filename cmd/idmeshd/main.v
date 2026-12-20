@@ -40,16 +40,38 @@ fn main() {
 		eprintln('idmeshd: ${err.msg()}')
 		exit(1)
 	}
-	if config.smtp_host != '' {
-		service.notifier = idmesh.SmtpNotifier{
-			host:     config.smtp_host
-			port:     config.smtp_port
-			from:     config.smtp_from
-			username: config.smtp_username
-			password: config.smtp_password
-			starttls: config.smtp_starttls
-			ssl:      config.smtp_ssl
+	mut notifiers := []idmesh.Notifier{}
+	for name in config.notifiers.split(',') {
+		match name.trim_space() {
+			'console' {
+				notifiers << idmesh.ConsoleNotifier{}
+			}
+			'smtp' {
+				if config.smtp_host != '' {
+					notifiers << idmesh.SmtpNotifier{
+						host:     config.smtp_host
+						port:     config.smtp_port
+						from:     config.smtp_from
+						username: config.smtp_username
+						password: config.smtp_password
+						starttls: config.smtp_starttls
+						ssl:      config.smtp_ssl
+					}
+				}
+			}
+			'webhook' {
+				if config.webhook_url != '' {
+					notifiers << idmesh.WebhookNotifier{
+						url:       config.webhook_url
+						transport: idmesh.NetNotifyTransport{}
+					}
+				}
+			}
+			else {}
 		}
+	}
+	if notifiers.len > 0 {
+		service.notifiers = notifiers
 	}
 	// The WebSocket stream runs beside the HTTP server when enabled. The hub
 	// lives for the whole process (main never returns while servers run).

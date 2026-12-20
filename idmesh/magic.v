@@ -33,12 +33,12 @@ pub fn (mut svc Service) send_magic_link(email string, request_id string) !strin
 		expires_at:      time.unix_now() + svc.config.magic_link_ttl_seconds
 	})!
 	link := '${svc.base_url()}/oauth/magic/verify?token=${urllib.query_escape(token)}'
-	svc.notifier.send(Message{
+	svc.notify(Message{
 		channel: 'email'
 		to:      user.email
 		subject: 'Sign in to idmesh'
 		body:    'Open this link to sign in: ${link}'
-	})!
+	})
 	return token
 }
 

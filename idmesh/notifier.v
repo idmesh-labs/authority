@@ -1,6 +1,8 @@
 // Notification plugins: email, SMS, webhook and console sinks.
 module idmesh
 
+import json2
+import net.http
 import net.smtp
 import time
 
@@ -31,6 +33,56 @@ pub fn (n ConsoleNotifier) name() string {
 pub fn (n ConsoleNotifier) send(msg Message) ! {
 	println('[notify:${msg.channel}] to=${msg.to} subject=${msg.subject}')
 	println(msg.body)
+}
+
+// NotifyTransport is the HTTP seam of the webhook plugin (mockable in tests).
+pub interface NotifyTransport {
+	post(url string, body string) !int
+}
+
+// NetNotifyTransport posts with net.http.
+pub struct NetNotifyTransport {}
+
+// post sends a JSON body and returns the HTTP status.
+pub fn (t NetNotifyTransport) post(url string, body string) !int {
+	resp := http.post_json(url, body)!
+	return resp.status_code
+}
+
+// WebhookPayload is the JSON sent to a webhook notifier.
+pub struct WebhookPayload {
+pub:
+	channel string
+	to      string
+	subject string
+	body    string
+}
+
+// WebhookNotifier is an out-of-process plugin: any HTTP service can receive
+// notifications, in any language, deployed separately.
+pub struct WebhookNotifier {
+pub:
+	url       string
+	transport NotifyTransport
+}
+
+// name identifies the notifier.
+pub fn (n WebhookNotifier) name() string {
+	return 'webhook'
+}
+
+// send posts one notification.
+pub fn (n WebhookNotifier) send(msg Message) ! {
+	body := json2.encode(WebhookPayload{
+		channel: msg.channel
+		to:      msg.to
+		subject: msg.subject
+		body:    msg.body
+	}, json2.EncoderOptions{})
+	status := n.transport.post(n.url, body)!
+	if status < 200 || status >= 300 {
+		return error('idmesh: webhook returned HTTP ${status}')
+	}
 }
 
 // SmtpNotifier delivers email through an SMTP server.

@@ -14,17 +14,27 @@ pub mut:
 	store          Store
 	key            KeyPair
 	config         Config
-	notifier       Notifier
+	notifiers      []Notifier
 	encryption_key EncryptionKeyPair
 }
 
 // new_service builds a service with the console notifier.
 pub fn new_service(store Store, key KeyPair, config Config) Service {
 	return Service{
-		store:    store
-		key:      key
-		config:   config
-		notifier: ConsoleNotifier{}
+		store:     store
+		key:       key
+		config:    config
+		notifiers: [ConsoleNotifier{}]
+	}
+}
+
+// notify delivers a message through every configured notifier. A failing
+// notifier does not stop the others; failures are logged.
+pub fn (svc &Service) notify(msg Message) {
+	for notifier in svc.notifiers {
+		notifier.send(msg) or {
+			eprintln('idmesh: notifier ${notifier.name()} failed: ${err.msg()}')
+		}
 	}
 }
 
