@@ -1,6 +1,7 @@
 module main
 
 import idmesh
+import net.mbedtls
 import os
 import time
 import veb
@@ -117,11 +118,22 @@ fn main() {
 		eprintln('idmeshd: ${err.msg()}')
 		exit(1)
 	}
-	println('idmeshd ${version}: ${config.node_id} listening on http://${addr.host}:${addr.port}')
+	use_tls := config.tls_cert != '' && config.tls_key != ''
+	scheme := if use_tls { 'https' } else { 'http' }
+	println('idmeshd ${version}: ${config.node_id} listening on ${scheme}://${addr.host}:${addr.port}')
+	ssl_config := if use_tls {
+		mbedtls.SSLConnectConfig{
+			cert:     config.tls_cert
+			cert_key: config.tls_key
+		}
+	} else {
+		mbedtls.SSLConnectConfig{}
+	}
 	veb.run_at[idmesh.App, idmesh.Context](mut app, veb.RunParams{
-		family: .ip
-		host:   addr.host
-		port:   addr.port
+		family:     .ip
+		host:       addr.host
+		port:       addr.port
+		ssl_config: ssl_config
 	}) or {
 		eprintln('idmeshd: ${err.msg()}')
 		exit(1)

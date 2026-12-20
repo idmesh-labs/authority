@@ -32,6 +32,11 @@ data_dir = "./data"
 # Prefer IDMESH_ADMIN_TOKEN over writing it here.
 admin_token = "change-me"
 
+# Direct HTTPS (optional). With both files set, idmeshd serves TLS itself.
+# Leave empty to terminate TLS at Caddy/Nginx (deploy/ in the parent repo).
+tls_cert = ""
+tls_key = ""
+
 session_ttl_seconds = 43200
 access_token_ttl_seconds = 600
 refresh_token_ttl_seconds = 2592000

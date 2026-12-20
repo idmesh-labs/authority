@@ -19,6 +19,8 @@ pub mut:
 	db_path                   string
 	key_path                  string
 	admin_token               string
+	tls_cert                  string
+	tls_key                   string
 	session_ttl_seconds       i64    = 12 * 3600
 	access_token_ttl_seconds  i64    = 600
 	refresh_token_ttl_seconds i64    = 30 * 86400
@@ -64,6 +66,8 @@ pub fn load_config(path string) !Config {
 	config.db_path = env_or(config.db_path, 'IDMESH_DB_PATH')
 	config.key_path = env_or(config.key_path, 'IDMESH_KEY_PATH')
 	config.admin_token = env_or(config.admin_token, 'IDMESH_ADMIN_TOKEN')
+	config.tls_cert = env_or(config.tls_cert, 'IDMESH_TLS_CERT')
+	config.tls_key = env_or(config.tls_key, 'IDMESH_TLS_KEY')
 	config.smtp_host = env_or(config.smtp_host, 'IDMESH_SMTP_HOST')
 	config.smtp_from = env_or(config.smtp_from, 'IDMESH_SMTP_FROM')
 	config.smtp_username = env_or(config.smtp_username, 'IDMESH_SMTP_USERNAME')

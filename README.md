@@ -35,9 +35,11 @@ v1 core implemented and tested:
 - JWE end-to-end content encryption (X25519 + HKDF-SHA256 + AES-256-GCM) with the
   X25519 public key published in discovery
 - HTTP layer served by veb; verified by `scripts/smoke.ps1`
+- Direct HTTPS with `tls_cert`/`tls_key` (verified with a self-signed
+  certificate), or TLS terminated at Caddy/Nginx (configs in the parent repo)
 
-Not implemented yet (documented in the parent repo): TLS termination inside
-the daemon (use Caddy/Nginx).
+Endpoint-level OpenAPI conformance across SDKs is the remaining optional item;
+the shared token-validation corpus already runs in all four SDKs.
 
 ## Layout
 
