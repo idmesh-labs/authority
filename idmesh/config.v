@@ -13,6 +13,7 @@ pub mut:
 	node_id                   string = 'idm:s1.corp'
 	node_name                 string = 'idmesh authority'
 	listen                    string = '127.0.0.1:8080'
+	ws_listen                 string
 	advertise_url             string
 	data_dir                  string = './data'
 	db_path                   string
@@ -41,6 +42,7 @@ pub fn load_config(path string) !Config {
 	config.node_id = env_or(config.node_id, 'IDMESH_NODE_ID')
 	config.node_name = env_or(config.node_name, 'IDMESH_NODE_NAME')
 	config.listen = env_or(config.listen, 'IDMESH_LISTEN')
+	config.ws_listen = env_or(config.ws_listen, 'IDMESH_WS_LISTEN')
 	config.advertise_url = env_or(config.advertise_url, 'IDMESH_ADVERTISE_URL')
 	config.data_dir = env_or(config.data_dir, 'IDMESH_DATA_DIR')
 	config.db_path = env_or(config.db_path, 'IDMESH_DB_PATH')

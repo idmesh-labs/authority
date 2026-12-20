@@ -40,6 +40,20 @@ fn main() {
 		eprintln('idmeshd: ${err.msg()}')
 		exit(1)
 	}
+	// The WebSocket stream runs beside the HTTP server when enabled. The hub
+	// lives for the whole process (main never returns while servers run).
+	if config.ws_listen != '' {
+		ws_addr := idmesh.parse_listen(config.ws_listen) or {
+			eprintln('idmeshd: ${err.msg()}')
+			exit(1)
+		}
+		hub := idmesh.new_ws_hub(service)
+		idmesh.start_ws_server(hub, ws_addr.host, ws_addr.port) or {
+			eprintln('idmeshd: ${err.msg()}')
+			exit(1)
+		}
+		println('idmeshd: websocket stream on ws://${ws_addr.host}:${ws_addr.port}/federation/v1/stream')
+	}
 	mut app := &idmesh.App{
 		svc:        service
 		started_at: time.unix_now()

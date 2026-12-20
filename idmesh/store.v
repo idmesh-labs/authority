@@ -44,6 +44,7 @@ pub fn (mut s Store) close() ! {
 fn (mut s Store) migrate() ! {
 	s.db.exec('PRAGMA journal_mode = WAL;')!
 	s.db.exec('PRAGMA foreign_keys = ON;')!
+	s.db.exec('PRAGMA busy_timeout = 5000;')!
 	s.db.exec('CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);')!
 	statements := [
 		"CREATE TABLE IF NOT EXISTS users (
@@ -91,6 +92,10 @@ fn (mut s Store) migrate() ! {
 			node_id TEXT PRIMARY KEY, url TEXT NOT NULL, trust TEXT NOT NULL DEFAULT 'full',
 			sync_mode TEXT NOT NULL DEFAULT 'both', push_transport TEXT NOT NULL DEFAULT 'ws',
 			status TEXT NOT NULL DEFAULT 'pending', last_seen INTEGER NOT NULL DEFAULT 0)",
+		'CREATE TABLE IF NOT EXISTS peer_events (
+			issuer TEXT NOT NULL, seq INTEGER NOT NULL, type TEXT NOT NULL, iat TEXT NOT NULL,
+			payload TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL, sig TEXT NOT NULL,
+			received_at INTEGER NOT NULL, PRIMARY KEY (issuer, seq))',
 		"CREATE TABLE IF NOT EXISTS peer_tokens (
 			token_hash TEXT PRIMARY KEY, peer_id TEXT NOT NULL, scopes TEXT NOT NULL DEFAULT '',
 			expires_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0)",

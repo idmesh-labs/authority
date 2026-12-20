@@ -2,6 +2,7 @@
 module idmesh
 
 import db.sqlite
+import time
 
 // insert_event appends a row and returns it with the assigned seq.
 pub fn (mut s Store) insert_event(event Event) !Event {
@@ -100,6 +101,28 @@ pub fn (mut s Store) find_peer_token(token_hash string) !PeerToken {
 // revoke_peer_tokens revokes every token of a peer.
 pub fn (mut s Store) revoke_peer_tokens(peer_id string) ! {
 	s.db.exec('UPDATE peer_tokens SET revoked = 1 WHERE peer_id = ${q(peer_id)};')!
+}
+
+// last_peer_event returns the newest event received from an issuer.
+pub fn (mut s Store) last_peer_event(issuer string) !Event {
+	rows := s.db.exec('SELECT seq, issuer, type, iat, payload, prev, hash, sig FROM peer_events
+		WHERE issuer = ${q(issuer)} ORDER BY seq DESC LIMIT 1;')!
+	if rows.len == 0 {
+		return error('idmesh: no peer events')
+	}
+	return event_from_row(rows[0])
+}
+
+// insert_peer_event stores a verified remote event.
+pub fn (mut s Store) insert_peer_event(event Event) ! {
+	s.db.exec('INSERT INTO peer_events (issuer, seq, type, iat, payload, prev, hash, sig, received_at)
+		VALUES (${q(event.issuer)}, ${event.seq}, ${q(event.typ)}, ${q(event.iat)}, ${q(event.payload)}, ${q(event.prev)}, ${q(event.hash)}, ${q(event.sig)}, ${time.unix_now()});')!
+}
+
+// peer_event_count returns how many events were received from an issuer.
+pub fn (mut s Store) peer_event_count(issuer string) !i64 {
+	rows := s.db.exec('SELECT COUNT(*) FROM peer_events WHERE issuer = ${q(issuer)};')!
+	return row_int(rows[0], 0)
 }
 
 // upsert_link inserts or updates an account link (ordered pair).

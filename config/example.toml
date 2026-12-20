@@ -14,6 +14,9 @@ node_name = "Sales identity authority"
 # Bind address. IP:port only (IPv6 is not supported yet).
 listen = "127.0.0.1:8080"
 
+# WebSocket push stream (empty disables it).
+ws_listen = "127.0.0.1:8081"
+
 # Outside URL peers should use (proxy, VPN, tunnel). Empty means http://<listen>.
 advertise_url = ""
 
