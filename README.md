@@ -123,8 +123,11 @@ docker run -p 8080:8080 -v idmesh-data:/data \
   -e IDMESH_ADMIN_TOKEN=change-me idmesh/authority
 ```
 
-Runtime dependencies: `libsqlite3`, CA certificates. Build pins V with
-`V_VERSION`.
+Runtime dependencies: `libsqlite3`, CA certificates. The build downloads the
+pinned prebuilt V release (`V_VERSION`, default `weekly.2026.50`); `BASE_IMAGE`
+can be pointed at a local mirror when Docker Hub is unreachable. The image has
+been built and the container smoke-tested (health, discovery, admin user
+creation).
 
 ## Data and keys
 
