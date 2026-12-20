@@ -83,6 +83,16 @@ pub:
 	rotated_to string
 }
 
+// MagicLink is a one-time email login link (stored hashed).
+pub struct MagicLink {
+pub:
+	token_hash      string
+	user_id         string
+	auth_request_id string
+	expires_at      i64
+	consumed        bool
+}
+
 // Event is one entry of the signed, hash-chained federation log.
 pub struct Event {
 pub mut:

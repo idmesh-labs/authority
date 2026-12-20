@@ -11,18 +11,20 @@ v1 core implemented and tested:
   boundary
 - Ed25519 node key, JWS (EdDSA) access tokens, JWKS
 - Password login (Argon2id) and TOTP second factor
+- Magic-link login through a pluggable `Notifier` (console sink today)
 - OAuth2 authorization code flow with mandatory PKCE (S256), refresh-token
   rotation with reuse detection, revocation, userinfo
 - Browser sessions with `HttpOnly` cookies
+- Layered rate limiting on login and magic-link endpoints
 - Admin API: users, clients (secret returned once), peers, peer tokens
 - Federation: signed hash-chained event log, peer-token-authenticated pull,
   key publication
 - HTTP layer served by veb; verified by `scripts/smoke.ps1`
 
 Not implemented yet (documented in the parent repo): WebSocket push stream,
-JWE end-to-end encryption, magic links / email / SMS notifiers, plugin host,
-consent page, account-link table, rate limiting, TLS termination inside the
-daemon (use Caddy/Nginx), console UI.
+JWE end-to-end encryption, SMTP/SMS notifiers, a full plugin host with
+out-of-process plugins, the consent page, an account-link table and API,
+federation push, TLS termination inside the daemon (use Caddy/Nginx).
 
 ## Layout
 

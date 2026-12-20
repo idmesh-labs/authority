@@ -11,17 +11,19 @@ import time
 // Service bundles the store, the node key and the configuration.
 pub struct Service {
 pub mut:
-	store  Store
-	key    KeyPair
-	config Config
+	store    Store
+	key      KeyPair
+	config   Config
+	notifier Notifier
 }
 
-// new_service builds a service.
+// new_service builds a service with the console notifier.
 pub fn new_service(store Store, key KeyPair, config Config) Service {
 	return Service{
-		store:  store
-		key:    key
-		config: config
+		store:    store
+		key:      key
+		config:   config
+		notifier: ConsoleNotifier{}
 	}
 }
 

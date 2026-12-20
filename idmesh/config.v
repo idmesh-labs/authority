@@ -23,6 +23,9 @@ pub mut:
 	refresh_token_ttl_seconds i64 = 30 * 86400
 	code_ttl_seconds          i64 = 60
 	auth_request_ttl_seconds  i64 = 600
+	magic_link_ttl_seconds    i64 = 600
+	login_rate_limit          int = 10
+	magic_rate_limit          int = 5
 	demo                      bool
 }
 

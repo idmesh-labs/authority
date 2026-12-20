@@ -30,6 +30,9 @@ access_token_ttl_seconds = 600
 refresh_token_ttl_seconds = 2592000
 code_ttl_seconds = 60
 auth_request_ttl_seconds = 600
+magic_link_ttl_seconds = 600
+login_rate_limit = 10
+magic_rate_limit = 5
 
 # Planned but not implemented in v1 (kept here as the target configuration):
 # [peers], [sync], [plugins], [security.rate_limit], [tls], [notify.*]

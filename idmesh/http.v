@@ -13,6 +13,7 @@ pub struct App {
 pub mut:
 	svc        Service
 	started_at i64
+	limiter    RateLimiter
 }
 
 // Context is the veb request context.
@@ -252,6 +253,12 @@ input,button{width:100%;padding:.6rem;margin:.3rem 0;box-sizing:border-box}
 <input name="password" type="password" placeholder="Password" autocomplete="current-password" required>
 <input name="otp" placeholder="One-time code (if MFA)" inputmode="numeric">
 <button type="submit">Continue</button>
+</form>
+<h2>Or use a magic link</h2>
+<form method="post" action="/oauth/magic">
+<input type="hidden" name="request_id" value="${request.id}">
+<input name="email" type="email" placeholder="Email" autocomplete="email" required>
+<button type="submit">Email me a sign-in link</button>
 </form></body></html>'
 }
 
@@ -295,6 +302,9 @@ pub fn (mut app App) authorize(mut ctx Context) veb.Result {
 
 @['/oauth/login'; post]
 pub fn (mut app App) login(mut ctx Context) veb.Result {
+	if !app.limiter.allow('login:${ctx.ip()}', app.svc.config.login_rate_limit, 60) {
+		return error_result(mut ctx, .too_many_requests, 'rate_limited', 'too many attempts, retry later')
+	}
 	request_id := ctx.form['request_id'] or { '' }
 	request := app.svc.store.find_auth_request(request_id) or {
 		return error_result(mut ctx, .bad_request, 'invalid_request', 'authorization request expired')
@@ -329,6 +339,34 @@ pub fn (mut app App) login(mut ctx Context) veb.Result {
 		outcome: 'success'
 	}) or {}
 	return redirect_with_code(mut ctx, request, code)
+}
+
+@['/oauth/magic'; post]
+pub fn (mut app App) magic_request(mut ctx Context) veb.Result {
+	if !app.limiter.allow('magic:${ctx.ip()}', app.svc.config.magic_rate_limit, 60) {
+		return error_result(mut ctx, .too_many_requests, 'rate_limited', 'too many attempts, retry later')
+	}
+	request_id := ctx.form['request_id'] or { '' }
+	email := ctx.form['email'] or { '' }
+	if _ := app.svc.store.find_auth_request(request_id) {
+		app.svc.send_magic_link(email, request_id) or {
+			eprintln('idmesh: magic link delivery failed: ${err.msg()}')
+		}
+	}
+	// Always the same answer, whether or not the address exists.
+	return ctx.html('<p>If the address exists, a sign-in link has been sent.</p>')
+}
+
+@['/oauth/magic/verify'; get]
+pub fn (mut app App) magic_verify(mut ctx Context) veb.Result {
+	token := ctx.query['token'] or { '' }
+	result := app.svc.consume_magic_link(token) or {
+		return error_result(mut ctx, .bad_request, 'invalid_token', 'magic link is invalid, expired or already used')
+	}
+	target := '${result.redirect_uri}?code=${urllib.query_escape(result.code)}&state=${urllib.query_escape(result.state)}'
+	return ctx.redirect(target, veb.RedirectParams{
+		typ: .found
+	})
 }
 
 @['/oauth/token'; post]
