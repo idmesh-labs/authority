@@ -11,7 +11,7 @@ v1 core implemented and tested:
   boundary
 - Ed25519 node key, JWS (EdDSA) access tokens, JWKS
 - Password login (Argon2id) and TOTP second factor
-- Magic-link login through a pluggable `Notifier` (console sink today)
+- Magic-link login through a pluggable `Notifier` (console sink and SMTP)
 - OAuth2 authorization code flow with mandatory PKCE (S256), refresh-token
   rotation with reuse detection, revocation, userinfo
 - Browser sessions with `HttpOnly` cookies
@@ -27,7 +27,7 @@ v1 core implemented and tested:
 - HTTP layer served by veb; verified by `scripts/smoke.ps1`
 
 Not implemented yet (documented in the parent repo): an outbound WS dialer /
-sync worker, SMTP/SMS notifiers, a full plugin host with out-of-process plugins,
+sync worker, an SMS notifier, a full plugin host with out-of-process plugins,
 the consent page, federation push over HTTP, TLS termination inside the daemon
 (use Caddy/Nginx).
 

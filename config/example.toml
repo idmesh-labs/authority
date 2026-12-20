@@ -37,6 +37,15 @@ magic_link_ttl_seconds = 600
 login_rate_limit = 10
 magic_rate_limit = 5
 
+# SMTP notifier (optional; magic links are printed to the console when empty).
+smtp_host = ""
+smtp_port = 587
+smtp_from = "identity@corp.local"
+smtp_username = ""
+smtp_password = ""
+smtp_starttls = false
+smtp_ssl = false
+
 # Planned but not implemented in v1 (kept here as the target configuration):
 # [peers], [sync], [plugins], [security.rate_limit], [tls], [notify.*]
 # See docs/architecture.md and docs/transport.md in the parent repository.

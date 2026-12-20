@@ -40,6 +40,17 @@ fn main() {
 		eprintln('idmeshd: ${err.msg()}')
 		exit(1)
 	}
+	if config.smtp_host != '' {
+		service.notifier = idmesh.SmtpNotifier{
+			host:     config.smtp_host
+			port:     config.smtp_port
+			from:     config.smtp_from
+			username: config.smtp_username
+			password: config.smtp_password
+			starttls: config.smtp_starttls
+			ssl:      config.smtp_ssl
+		}
+	}
 	// The WebSocket stream runs beside the HTTP server when enabled. The hub
 	// lives for the whole process (main never returns while servers run).
 	if config.ws_listen != '' {

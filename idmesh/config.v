@@ -27,6 +27,13 @@ pub mut:
 	magic_link_ttl_seconds    i64 = 600
 	login_rate_limit          int = 10
 	magic_rate_limit          int = 5
+	smtp_host                 string
+	smtp_port                 int = 587
+	smtp_from                 string
+	smtp_username             string
+	smtp_password             string
+	smtp_starttls             bool
+	smtp_ssl                  bool
 	demo                      bool
 }
 
@@ -48,6 +55,10 @@ pub fn load_config(path string) !Config {
 	config.db_path = env_or(config.db_path, 'IDMESH_DB_PATH')
 	config.key_path = env_or(config.key_path, 'IDMESH_KEY_PATH')
 	config.admin_token = env_or(config.admin_token, 'IDMESH_ADMIN_TOKEN')
+	config.smtp_host = env_or(config.smtp_host, 'IDMESH_SMTP_HOST')
+	config.smtp_from = env_or(config.smtp_from, 'IDMESH_SMTP_FROM')
+	config.smtp_username = env_or(config.smtp_username, 'IDMESH_SMTP_USERNAME')
+	config.smtp_password = env_or(config.smtp_password, 'IDMESH_SMTP_PASSWORD')
 	if config.session_ttl_seconds == 0 {
 		config.session_ttl_seconds = defaults.session_ttl_seconds
 	}
