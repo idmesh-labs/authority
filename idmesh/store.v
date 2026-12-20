@@ -76,6 +76,10 @@ fn (mut s Store) migrate() ! {
 			family_id TEXT NOT NULL, acr TEXT NOT NULL DEFAULT 'aal1',
 			amr TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL,
 			revoked INTEGER NOT NULL DEFAULT 0, rotated_to TEXT NOT NULL DEFAULT '')",
+		"CREATE TABLE IF NOT EXISTS links (
+			a TEXT NOT NULL, b TEXT NOT NULL, iat TEXT NOT NULL,
+			sig_a TEXT NOT NULL DEFAULT '', sig_b TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL DEFAULT 'pending', PRIMARY KEY (a, b))",
 		'CREATE TABLE IF NOT EXISTS magic_links (
 			token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, auth_request_id TEXT NOT NULL,
 			expires_at INTEGER NOT NULL, consumed INTEGER NOT NULL DEFAULT 0)',

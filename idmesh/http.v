@@ -643,22 +643,48 @@ pub:
 	encryption []JwkResponse
 }
 
+// AccountLinkInput is the federation request body.
+pub struct AccountLinkInput {
+pub:
+	a     string
+	b     string
+	iat   string
+	sig_a string
+	sig_b string
+}
+
 @['/federation/v1/links'; get]
 pub fn (mut app App) federation_links(mut ctx Context) veb.Result {
 	if _ := peer_from_header(mut app, ctx.get_header(.authorization) or { '' }, 'links:read') {
 	} else {
 		return error_result(mut ctx, .unauthorized, 'unauthorized', 'valid peer token required')
 	}
-	// v1: links are derived from the signed event log.
 	fqid := ctx.query['fqid'] or { '' }
-	events := app.svc.store.events_since(0, 1000) or {
+	if fqid == '' {
+		return error_result(mut ctx, .bad_request, 'invalid_request', 'fqid is required')
+	}
+	links := app.svc.store.links_for(fqid) or {
 		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
 	}
-	mut items := []string{}
-	for event in events {
-		if event.typ == 'account.link' && (fqid == '' || event.payload.contains(fqid)) {
-			items << event.payload
-		}
+	return ctx.json(links)
+}
+
+@['/federation/v1/links'; post]
+pub fn (mut app App) federation_propose_link(mut ctx Context) veb.Result {
+	peer := peer_from_header(mut app, ctx.get_header(.authorization) or { '' }, 'links:write') or {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'valid peer token required')
 	}
-	return ctx.send_response_to_client('application/json', '[${items.join(',')}]')
+	input := ctx.bind[AccountLinkInput]() or {
+		return error_result(mut ctx, .bad_request, 'invalid_request', err.msg())
+	}
+	link := propose_link(mut app.svc.store, app.svc.key, app.svc.config.node_id, peer.peer_id, AccountLink{
+		a:     input.a
+		b:     input.b
+		iat:   input.iat
+		sig_a: input.sig_a
+		sig_b: input.sig_b
+	}) or {
+		return error_result(mut ctx, .bad_request, 'invalid_request', err.msg())
+	}
+	return ctx.json(link)
 }

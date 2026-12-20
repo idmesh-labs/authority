@@ -101,3 +101,34 @@ pub fn (mut s Store) find_peer_token(token_hash string) !PeerToken {
 pub fn (mut s Store) revoke_peer_tokens(peer_id string) ! {
 	s.db.exec('UPDATE peer_tokens SET revoked = 1 WHERE peer_id = ${q(peer_id)};')!
 }
+
+// upsert_link inserts or updates an account link (ordered pair).
+pub fn (mut s Store) upsert_link(link AccountLink) ! {
+	s.db.exec('INSERT INTO links (a, b, iat, sig_a, sig_b, status)
+		VALUES (${q(link.a)}, ${q(link.b)}, ${q(link.iat)}, ${q(link.sig_a)}, ${q(link.sig_b)}, ${q(link.status)})
+		ON CONFLICT(a, b) DO UPDATE SET iat = excluded.iat, sig_a = excluded.sig_a,
+		sig_b = excluded.sig_b, status = excluded.status;')!
+}
+
+fn link_from_row(row sqlite.Row) AccountLink {
+	return AccountLink{
+		a:      row_str(row, 0)
+		b:      row_str(row, 1)
+		iat:    row_str(row, 2)
+		sig_a:  row_str(row, 3)
+		sig_b:  row_str(row, 4)
+		status: row_str(row, 5)
+	}
+}
+
+// links_for returns every link where the FQID is on either side.
+pub fn (mut s Store) links_for(fqid string) ![]AccountLink {
+	rows := s.db.exec('SELECT a, b, iat, sig_a, sig_b, status FROM links
+		WHERE a = ${q(fqid)} OR b = ${q(fqid)} ORDER BY iat;')!
+	return rows.map(link_from_row(it))
+}
+
+// remove_link deletes a link in either direction.
+pub fn (mut s Store) remove_link(a string, b string) ! {
+	s.db.exec('DELETE FROM links WHERE (a = ${q(a)} AND b = ${q(b)}) OR (a = ${q(b)} AND b = ${q(a)});')!
+}

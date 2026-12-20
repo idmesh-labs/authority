@@ -67,6 +67,34 @@ pub fn verify_peer_token(mut store Store, token string, required_scope string) !
 	return stored
 }
 
+// propose_link validates and stores a link proposed by an authenticated peer,
+// then records it in the event log. The peer must own one side of the link.
+// v1 requires both signature fields for an active link but does not verify
+// them yet; that lands with the trust bundle and peer keys.
+pub fn propose_link(mut store Store, key KeyPair, issuer string, peer_id string, link AccountLink) !AccountLink {
+	if link.a == '' || link.b == '' {
+		return error('idmesh: link sides are required')
+	}
+	if link.a == link.b {
+		return error('idmesh: cannot link an account to itself')
+	}
+	a_owner := link.a.all_after('@')
+	b_owner := link.b.all_after('@')
+	if peer_id != a_owner && peer_id != b_owner {
+		return error('idmesh: peer ${peer_id} does not own a side of the link')
+	}
+	if link.sig_a == '' {
+		return error('idmesh: sig_a is required')
+	}
+	mut stored := link
+	stored.iat = if link.iat == '' { time.now().format_rfc3339() } else { link.iat }
+	stored.status = if link.sig_b != '' { 'active' } else { 'pending' }
+	store.upsert_link(stored)!
+	payload := '{"a":"${stored.a}","b":"${stored.b}","status":"${stored.status}"}'
+	append_event(mut store, key, issuer, 'account.link', payload)!
+	return stored
+}
+
 // bearer_value extracts the token from an Authorization header.
 pub fn bearer_value(header string) ?string {
 	value := header.trim_space()

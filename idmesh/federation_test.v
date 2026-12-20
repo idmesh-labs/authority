@@ -94,6 +94,46 @@ fn test_peer_token_expiry() ! {
 	assert false
 }
 
+fn test_propose_link() ! {
+	mut store := open_store(':memory:')!
+	defer {
+		store.close() or {}
+	}
+	path := os.join_path(os.temp_dir(), 'idmesh_link_key_${os.getpid()}.txt')
+	os.rm(path) or {}
+	key := load_or_create_key(path)!
+	pending := propose_link(mut store, key, 'idm:s1.corp', 'idm:s1.corp', AccountLink{
+		a:     'alice@idm:s1.corp'
+		b:     'alice@idm:s2.corp'
+		sig_a: 'sig-a'
+	})!
+	assert pending.status == 'pending'
+	active := propose_link(mut store, key, 'idm:s1.corp', 'idm:s1.corp', AccountLink{
+		a:     'alice@idm:s1.corp'
+		b:     'alice@idm:s2.corp'
+		sig_a: 'sig-a'
+		sig_b: 'sig-b'
+	})!
+	assert active.status == 'active'
+	// Queryable from either side.
+	assert store.links_for('alice@idm:s2.corp')!.len == 1
+	assert store.links_for('alice@idm:s2.corp')![0].status == 'active'
+	// The link is in the signed event log.
+	events := store.events_since(0, 10)!
+	assert events.any(it.typ == 'account.link')
+	// A peer cannot propose a link it does not own a side of.
+	propose_link(mut store, key, 'idm:s1.corp', 'idm:s9.corp', AccountLink{
+		a:     'alice@idm:s1.corp'
+		b:     'bob@idm:s2.corp'
+		sig_a: 'sig-a'
+	}) or {
+		assert err.msg().contains('does not own')
+		os.rm(path)!
+		return
+	}
+	assert false
+}
+
 fn test_bearer_value() {
 	value := bearer_value('Bearer abc') or { '' }
 	assert value == 'abc'

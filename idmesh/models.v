@@ -93,6 +93,18 @@ pub:
 	consumed        bool
 }
 
+// AccountLink associates two FQIDs. Both sides sign; status is `pending`
+// until both signatures are present.
+pub struct AccountLink {
+pub mut:
+	a      string
+	b      string
+	iat    string
+	sig_a  string
+	sig_b  string
+	status string
+}
+
 // Event is one entry of the signed, hash-chained federation log.
 pub struct Event {
 pub mut:
