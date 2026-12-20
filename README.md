@@ -16,7 +16,8 @@ v1 core implemented and tested:
   rotation with reuse detection, revocation, userinfo
 - Browser sessions with `HttpOnly` cookies
 - Layered rate limiting on login and magic-link endpoints
-- Admin API: users, clients (secret returned once), peers, peer tokens
+- Admin API: users (including TOTP enrollment), clients (secret returned
+  once), peers, peer tokens
 - Federation: signed hash-chained event log, peer-token-authenticated pull,
   key publication, account links
 - JWE end-to-end content encryption (X25519 + HKDF-SHA256 + AES-256-GCM) with the

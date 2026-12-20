@@ -75,6 +75,27 @@ pub fn (mut svc Service) authenticate(username string, password string, otp stri
 	return user
 }
 
+// enroll_totp generates a TOTP secret for a user and stores it disabled until
+// the first valid code confirms it. Returns the secret for the otpauth URL.
+pub fn (mut svc Service) enroll_totp(user_id string) !string {
+	user := svc.store.find_user_by_id(user_id)!
+	secret := generate_totp_secret()!
+	svc.store.set_mfa(user.id, secret, false)!
+	return secret
+}
+
+// confirm_totp enables MFA after the user proves possession of the secret.
+pub fn (mut svc Service) confirm_totp(user_id string, code string) ! {
+	user := svc.store.find_user_by_id(user_id)!
+	if user.totp_secret == '' {
+		return error('idmesh: no TOTP enrollment in progress')
+	}
+	if !verify_totp(user.totp_secret, code, 1) {
+		return error('idmesh: invalid TOTP code')
+	}
+	svc.store.set_mfa(user.id, user.totp_secret, true)!
+}
+
 // create_session records a browser session for a user.
 pub fn (mut svc Service) create_session(user User, amr []string) !Session {
 	acr := if 'otp' in amr || 'totp' in amr { 'aal2' } else { 'aal1' }

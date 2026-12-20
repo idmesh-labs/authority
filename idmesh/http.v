@@ -610,6 +610,46 @@ pub fn (mut app App) admin_peer_token(mut ctx Context, node_id string) veb.Resul
 	})
 }
 
+// TotpEnrollment is the enrollment answer; the secret is shown once.
+pub struct TotpEnrollment {
+pub:
+	secret      string
+	otpauth_url string
+}
+
+@['/admin/v1/users/:uid/mfa'; post]
+pub fn (mut app App) admin_enroll_mfa(mut ctx Context, uid string) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	user := app.svc.store.find_user_by_id(uid) or {
+		return error_result(mut ctx, .not_found, 'not_found', err.msg())
+	}
+	secret := app.svc.enroll_totp(uid) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	label := urllib.query_escape('idmesh:${user.username}')
+	return ctx.json(TotpEnrollment{
+		secret:      secret
+		otpauth_url: 'otpauth://totp/${label}?secret=${secret}&issuer=idmesh'
+	})
+}
+
+@['/admin/v1/users/:uid/mfa/verify'; post]
+pub fn (mut app App) admin_confirm_mfa(mut ctx Context, uid string) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	code := ctx.form['code'] or { '' }
+	app.svc.confirm_totp(uid, code) or {
+		return error_result(mut ctx, .bad_request, 'invalid_code', err.msg())
+	}
+	return ctx.json(StatusResponse{
+		status:  'ok'
+		storage: 'sqlite'
+	})
+}
+
 // --- federation ---
 
 fn peer_from_header(mut app App, header string, scope string) ?PeerToken {
