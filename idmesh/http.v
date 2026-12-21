@@ -698,7 +698,12 @@ pub fn (mut app App) admin_peer_token(mut ctx Context, node_id string) veb.Resul
 	if !require_admin(app, admin_header(ctx)) {
 		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
 	}
-	token := create_peer_token(mut app.svc.store, node_id, ['events:read', 'events:write', 'links:read'], 3600) or {
+	token := create_peer_token(mut app.svc.store, node_id, [
+		'events:read',
+		'events:write',
+		'links:read',
+		'keys:read',
+	], 3600) or {
 		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
 	}
 	return ctx.json(PeerTokenResponse{
