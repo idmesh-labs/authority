@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found</title>
+<style>
+:root{color-scheme:dark light}
+body{font:16px/1.6 ui-sans-serif,system-ui,sans-serif;max-width:620px;margin:12vh auto;padding:0 24px;background:#0b0d10;color:#e6e9ee}
+@media (prefers-color-scheme: light){body{background:#f7f8fa;color:#12161b}}
+code{font-family:ui-monospace,monospace;background:rgba(128,128,128,.15);padding:2px 6px;border-radius:4px}
+a{color:#7dd3fc}
+</style>
+</head>
+<body>
+<h1>Page not found</h1>
+<p>The address <code id="path"></code> does not exist on this site.</p>
+<p>Markdown sources are published as rendered <code>.html</code> pages, so a
+<code>.md</code> link is redirected to its page automatically.</p>
+<p><a id="home" href="/">Back to the documentation</a></p>
+<script>
+(function () {
+  var path = location.pathname;
+  document.getElementById('path').textContent = path;
+  var first = path.split('/').filter(Boolean)[0];
+  if (first) { document.getElementById('home').href = '/' + first + '/'; }
+  if (/\.md$/i.test(path)) {
+    location.replace(path.replace(/\.md$/i, '.html') + location.search);
+  }
+})();
+</script>
+</body>
+</html>
