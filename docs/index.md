@@ -3,11 +3,10 @@
 The independent identity authority of idmesh (`idmeshd`) and its control CLI
 (`idmeshctl`), written in V with veb and SQLite.
 
-## Start here
-
-- [README](../README.md) - features, build, run, Docker, data layout
-- [Configuration example](../config/example.toml) - every supported key
-- [Smoke script](../scripts/smoke.ps1) - public endpoints and admin API
+- [API reference](api.md) - HTTP API, WebSocket stream and V module API
+- [Repository README](https://github.com/idmesh-labs/authority/blob/main/README.md)
+- [Configuration example](https://github.com/idmesh-labs/authority/blob/main/config/example.toml)
+- [Smoke script](https://github.com/idmesh-labs/authority/blob/main/scripts/smoke.ps1)
 
 ## What it does
 
@@ -23,8 +22,9 @@ The independent identity authority of idmesh (`idmeshd`) and its control CLI
 
 `idmesh/` holds the module: `store*.v` (SQLite), `keys.v`/`auth_jwt.v`
 (Ed25519 keys and tokens), `auth_service.v`, `magic.v`, `federation.v`,
-`ws.v`, `ws_push.v`, `sync.v`, `plugins.v`, `http.v`. `cmd/idmeshd` and
-`cmd/idmeshctl` are the entry points.
+`ws.v`, `ws_push.v`, `sync.v`, `plugins.v`, `notifier.v`, `jwe.v`,
+`rate_limit.v`, `http.v`. `cmd/idmeshd` and `cmd/idmeshctl` are the entry
+points.
 
 ## Tests
 
@@ -33,6 +33,6 @@ repository's `scripts/api_conformance.ps1` exercise the HTTP API end to end.
 
 ## Family
 
-Contract: [spec](https://github.com/idmesh-labs/spec) ·
-UI: [console](https://github.com/idmesh-labs/console) ·
-Docs: [idmesh](https://github.com/idmesh-labs/idmesh).
+Contract: [spec](https://idmesh-labs.github.io/spec/) ·
+UI: [console](https://idmesh-labs.github.io/console/) ·
+Docs: [idmesh](https://idmesh-labs.github.io/idmesh/).
