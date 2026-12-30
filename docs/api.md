@@ -3,6 +3,39 @@
 Three surfaces: the HTTP API, the WebSocket federation stream, and the V module
 used by embedders.
 
+## Pluggable user data
+
+User details are never hard-wired into the responses. Every projection of user
+data passes through a `UserDataPlugin` (`idmesh/user_data.v`), selected by
+`surface`:
+
+| Surface | Applies to | Default fields |
+| --- | --- | --- |
+| `userinfo` | `GET /userinfo` | `sub`, `name`, `email`, `email_verified` |
+| `token` | extra claims in the signed access token | `sub`, `name`, `email`, `email_verified`, `preferred_username` |
+| `admin` | `GET/POST /admin/v1/users` | `uid`, `fqid`, `username`, `display_name`, `email`, `status`, `mfa_enabled` |
+
+The plugin receives the stored `user` record, the `base` claims map, `surface`,
+`client_id` (for `token`/`userinfo`) and `node_id`, and returns a JSON object of
+claims to emit. It may add, replace or remove any field. Protocol invariants
+cannot be forged: `iss`, `sub`, `aud`, `exp`, `iat`, `jti`, `nonce`, `acr` and
+`amr` in signed tokens are set by the authority; `sub` in `/userinfo` comes from
+the verified token; `uid` and `fqid` in admin responses always identify the
+stored user. A failing plugin logs the error and falls back to the base claims,
+so an outage never blocks login or administration.
+
+Two ways to plug in:
+
+1. **In-process (embedders):** implement `UserDataPlugin` (`name() string`,
+   `project(ctx UserDataContext) !map[string]json2.Any`) and assign it to
+   `service.user_data_plugin`.
+2. **Out-of-process (operators):** set `user_data_plugin_url` (and optionally
+   `user_data_plugin_secret`) in TOML or `IDMESH_USER_DATA_PLUGIN_URL` /
+   `IDMESH_USER_DATA_PLUGIN_SECRET`. The authority POSTs
+   `{ "surface": "...", "user": {...}, "base": {...}, "client_id": "...", "node_id": "..." }`
+   with `X-Plugin-Secret` and expects a JSON object in return. The service can
+   be written in any language.
+
 ## HTTP API
 
 Base URL `http(s)://<listen>`. JSON errors:
@@ -117,12 +150,18 @@ Replies: `{"kind":"hello","node_id":"..."}`, `{"kind":"ack","msg_id":"m1","seq":
 ### Authentication
 
 - `new_service(store, key, config) Service`
+- `UserDataPlugin` interface: `name() string`,
+  `project(ctx UserDataContext) !map[string]json2.Any`;
+  `DefaultUserDataPlugin`, `HttpUserDataPlugin`
+- `project_user_data(ctx UserDataContext) map[string]json2.Any`,
+  `project_admin_user(user User) map[string]json2.Any`,
+  `base_userinfo_claims`, `base_token_claims`, `base_admin_user_claims`
 - `authenticate(username, password, otp) !User`
 - `create_session(user, amr) !Session`
 - `create_auth_request(...) !AuthRequest`, `issue_code(request, user, session) !string`
 - `exchange_code(code, verifier, client_id, redirect_uri) !TokenResponse`
 - `refresh(refresh_token, client_id) !TokenResponse`, `revoke(token) !`
-- `userinfo(access_token) !UserInfo`
+- `userinfo(access_token) !map[string]json2.Any`
 - `send_magic_link(email, request_id) !string`, `consume_magic_link(token) !MagicResult`
 - `enroll_totp(user_id) !string`, `confirm_totp(user_id, code) !`
 - `notify(Message)` (all configured notifiers)

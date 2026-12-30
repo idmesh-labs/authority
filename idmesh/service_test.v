@@ -1,5 +1,6 @@
 module idmesh
 
+import json2
 import os
 
 fn test_authenticate() ! {
@@ -107,9 +108,9 @@ fn test_full_oauth_flow() ! {
 	assert claims.aud == 'shop'
 	assert claims.nonce == 'nonce-1'
 	info := svc.userinfo(tokens.access_token)!
-	assert info.sub == 'alice@idm:s1.corp'
-	assert info.name == 'Alice'
-	assert info.email_verified
+	assert (info['sub'] or { json2.Any('') }).str() == 'alice@idm:s1.corp'
+	assert (info['name'] or { json2.Any('') }).str() == 'Alice'
+	assert (info['email_verified'] or { json2.Any(false) }).bool()
 	// The code is single use.
 	svc.exchange_code(code, verifier, 'shop', 'http://shop/cb') or {
 		assert err.msg().contains('already used')

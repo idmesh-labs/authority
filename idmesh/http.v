@@ -78,18 +78,6 @@ pub:
 	scopes_supported                 []string
 }
 
-// UserResponse is the public view of a user.
-pub struct UserResponse {
-pub:
-	uid          string
-	fqid         string
-	username     string
-	display_name string
-	email        string
-	status       string
-	mfa_enabled  bool
-}
-
 // CreateUserInput is the admin request body.
 pub struct CreateUserInput {
 pub:
@@ -537,18 +525,6 @@ pub fn (mut app App) revoke(mut ctx Context) veb.Result {
 
 // --- admin API ---
 
-fn user_response(user User) UserResponse {
-	return UserResponse{
-		uid:          user.id
-		fqid:         user.fqid
-		username:     user.username
-		display_name: user.display_name
-		email:        user.email
-		status:       user.status
-		mfa_enabled:  user.mfa_enabled
-	}
-}
-
 @['/admin/v1/users'; get]
 pub fn (mut app App) admin_list_users(mut ctx Context) veb.Result {
 	if !require_admin(app, admin_header(ctx)) {
@@ -557,7 +533,11 @@ pub fn (mut app App) admin_list_users(mut ctx Context) veb.Result {
 	users := app.svc.store.list_users(100) or {
 		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
 	}
-	return ctx.json(users.map(user_response(it)))
+	mut projected := []map[string]json2.Any{}
+	for user in users {
+		projected << app.svc.project_admin_user(user)
+	}
+	return ctx.send_response_to_client('application/json', json2.encode(projected, json2.EncoderOptions{}))
 }
 
 @['/admin/v1/users'; post]
@@ -593,7 +573,7 @@ pub fn (mut app App) admin_create_user(mut ctx Context) veb.Result {
 		target:  user.fqid
 		outcome: 'success'
 	}) or {}
-	return ctx.json(user_response(user))
+	return ctx.send_response_to_client('application/json', json2.encode(app.svc.project_admin_user(user), json2.EncoderOptions{}))
 }
 
 @['/admin/v1/clients'; get]

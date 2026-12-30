@@ -42,13 +42,15 @@ try {
         $federationStatus = curl.exe -s -o NUL -w '%{http_code}' http://127.0.0.1:18080/federation/v1/events
         if ($federationStatus -ne '401') { throw "federation without token returned $federationStatus" }
 
+        $userBody = '{\"username\":\"alice\",\"password\":\"secret12345\",\"display_name\":\"Alice\"}'
         $user = curl.exe -s -X POST -H 'X-Admin-Token: smoke-admin' -H 'Content-Type: application/json' `
-            -d '{"username":"alice","password":"secret12345","display_name":"Alice"}' `
+            -d $userBody `
             http://127.0.0.1:18080/admin/v1/users
         if ($user -notmatch 'alice@') { throw "user creation failed: $user" }
 
+        $clientBody = '{\"client_id\":\"shop\",\"name\":\"Shop\",\"redirect_uris\":[\"http://shop.local/cb\"]}'
         $client = curl.exe -s -X POST -H 'X-Admin-Token: smoke-admin' -H 'Content-Type: application/json' `
-            -d '{"client_id":"shop","name":"Shop","redirect_uris":["http://shop.local/cb"]}' `
+            -d $clientBody `
             http://127.0.0.1:18080/admin/v1/clients
         if ($client -notmatch 'client_secret') { throw "client creation failed: $client" }
 

@@ -1,5 +1,6 @@
 module idmesh
 
+import json2
 import os
 
 fn test_password_hash_roundtrip() ! {
@@ -43,7 +44,7 @@ fn test_jwt_sign_and_verify() ! {
 	token := issue_access_token(key, 'idm:s1.corp', 'alice@s1.corp', 'shop', 'n-1', 'aal2', [
 		'pwd',
 		'otp',
-	], 60)!
+	], 60, map[string]json2.Any{})!
 	claims := verify_access_token(key, token)!
 	assert claims.sub == 'alice@s1.corp'
 	assert claims.aud == 'shop'

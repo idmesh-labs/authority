@@ -6,17 +6,19 @@ module idmesh
 
 import crypto.sha256
 import encoding.base64
+import json2
 import time
 
 // Service bundles the store, the node key and the configuration.
 pub struct Service {
 pub mut:
-	store          Store
-	key            KeyPair
-	config         Config
-	notifiers      []Notifier
-	plugins        PluginHost
-	encryption_key EncryptionKeyPair
+	store            Store
+	key              KeyPair
+	config           Config
+	notifiers        []Notifier
+	plugins          PluginHost
+	user_data_plugin UserDataPlugin
+	encryption_key   EncryptionKeyPair
 }
 
 // new_service builds a service with the console notifier and the built-in
@@ -25,11 +27,12 @@ pub fn new_service(store Store, key KeyPair, config Config) Service {
 	mut plugins := new_plugin_host()
 	plugins.register_auth_method(TotpMethod{}) or {}
 	return Service{
-		store:     store
-		key:       key
-		config:    config
-		notifiers: [ConsoleNotifier{}]
-		plugins:   plugins
+		store:            store
+		key:              key
+		config:           config
+		notifiers:        [ConsoleNotifier{}]
+		plugins:          plugins
+		user_data_plugin: DefaultUserDataPlugin{}
 	}
 }
 
@@ -52,15 +55,6 @@ pub:
 	refresh_token string
 	id_token      string
 	scope         string
-}
-
-// UserInfo is the answer of /userinfo.
-pub struct UserInfo {
-pub:
-	sub            string
-	name           string
-	email          string
-	email_verified bool
 }
 
 // pkce_challenge is the S256 challenge of a verifier.
@@ -197,7 +191,13 @@ pub fn (mut svc Service) exchange_code(code string, verifier string, client_id s
 }
 
 fn (mut svc Service) token_response(user User, client Client, acr string, amr []string, nonce string, scope string, family_id string) !TokenResponse {
-	access_token := issue_access_token(svc.key, svc.config.node_id, user.fqid, client.client_id, nonce, acr, amr, svc.config.access_token_ttl_seconds)!
+	extra := svc.project_user_data(UserDataContext{
+		surface:   surface_token
+		user:      user
+		base:      base_token_claims(user)
+		client_id: client.client_id
+	})
+	access_token := issue_access_token(svc.key, svc.config.node_id, user.fqid, client.client_id, nonce, acr, amr, svc.config.access_token_ttl_seconds, extra)!
 	refresh_token := random_token()!
 	family := if family_id == '' { random_token()! } else { family_id }
 	svc.store.create_refresh_token(RefreshToken{
@@ -251,14 +251,30 @@ pub fn (mut svc Service) revoke(token string) ! {
 	svc.store.revoke_refresh_token(hash)!
 }
 
-// userinfo verifies an access token and returns the user's claims.
-pub fn (mut svc Service) userinfo(access_token string) !UserInfo {
+// userinfo verifies an access token and returns the projected user claims.
+// The sub is always taken from the verified token, never from a plugin.
+pub fn (mut svc Service) userinfo(access_token string) !map[string]json2.Any {
 	claims := verify_access_token(svc.key, access_token)!
 	user := svc.store.find_user_by_fqid(claims.sub)!
-	return UserInfo{
-		sub:            user.fqid
-		name:           user.display_name
-		email:          user.email
-		email_verified: user.email != ''
-	}
+	mut out := svc.project_user_data(UserDataContext{
+		surface:   surface_userinfo
+		user:      user
+		base:      base_userinfo_claims(user)
+		client_id: claims.aud
+	})
+	out['sub'] = json2.Any(claims.sub)
+	return out
+}
+
+// project_admin_user returns the projected claims for the admin users API.
+// uid and fqid always identify the stored record.
+pub fn (mut svc Service) project_admin_user(user User) map[string]json2.Any {
+	mut out := svc.project_user_data(UserDataContext{
+		surface: surface_admin
+		user:    user
+		base:    base_admin_user_claims(user)
+	})
+	out['uid'] = json2.Any(user.id)
+	out['fqid'] = json2.Any(user.fqid)
+	return out
 }

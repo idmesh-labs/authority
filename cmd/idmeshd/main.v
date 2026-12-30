@@ -105,6 +105,14 @@ fn main() {
 			transport:     idmesh.NetAuthPluginTransport{}
 		}) or { eprintln('idmeshd: ${err.msg()}') }
 	}
+	if config.user_data_plugin_url != '' {
+		service.user_data_plugin = idmesh.HttpUserDataPlugin{
+			url:           config.user_data_plugin_url
+			shared_secret: config.user_data_plugin_secret
+			transport:     idmesh.NetUserDataPluginTransport{}
+		}
+		println('idmeshd: user data plugin enabled at ${config.user_data_plugin_url}')
+	}
 	if config.sync_interval_seconds > 0 {
 		idmesh.start_sync_worker(config.db_path, service.encryption_key, config.node_id,
 			config.sync_interval_seconds)

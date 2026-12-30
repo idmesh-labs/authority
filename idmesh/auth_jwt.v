@@ -6,9 +6,10 @@ import encoding.base64
 import json2
 import time
 
-// AccessClaims are the claims of an idmesh access token.
+// AccessClaims are the claims of an idmesh access token. Extra holds
+// user-defined claims produced by the user-data plugin.
 pub struct AccessClaims {
-pub:
+pub mut:
 	iss   string
 	sub   string
 	aud   string
@@ -18,6 +19,26 @@ pub:
 	nonce string
 	acr   string
 	amr   []string
+	extra map[string]json2.Any
+}
+
+// claims_json emits protocol claims merged with any plugin-provided claims.
+// Protocol fields always take precedence over extra claims.
+fn (claims AccessClaims) claims_json() string {
+	mut out := map[string]json2.Any{}
+	for key, value in claims.extra {
+		out[key] = value
+	}
+	out['iss'] = json2.Any(claims.iss)
+	out['sub'] = json2.Any(claims.sub)
+	out['aud'] = json2.Any(claims.aud)
+	out['exp'] = json2.Any(claims.exp)
+	out['iat'] = json2.Any(claims.iat)
+	out['jti'] = json2.Any(claims.jti)
+	out['nonce'] = json2.Any(claims.nonce)
+	out['acr'] = json2.Any(claims.acr)
+	out['amr'] = json2.Any(claims.amr)
+	return json2.encode(out, json2.EncoderOptions{})
 }
 
 // JwtHeader is the JOSE header of issued tokens.
@@ -35,14 +56,15 @@ pub fn sign_jwt(key KeyPair, claims AccessClaims) !string {
 		typ: 'JWT'
 		kid: key.kid
 	}, json2.EncoderOptions{}))
-	payload := base64.url_encode_str(json2.encode(claims, json2.EncoderOptions{}))
+	payload := base64.url_encode_str(claims.claims_json())
 	signing_input := '${header}.${payload}'
 	signature := key.private_key.sign(signing_input.bytes())!
 	return '${signing_input}.${base64.url_encode(signature)}'
 }
 
-// issue_access_token builds and signs a short-lived access token.
-pub fn issue_access_token(key KeyPair, issuer string, subject string, audience string, nonce string, acr string, amr []string, ttl_seconds i64) !string {
+// issue_access_token builds and signs a short-lived access token. Extra claims
+// are included in the signed payload; protocol fields always take precedence.
+pub fn issue_access_token(key KeyPair, issuer string, subject string, audience string, nonce string, acr string, amr []string, ttl_seconds i64, extra map[string]json2.Any) !string {
 	now := time.unix_now()
 	return sign_jwt(key, AccessClaims{
 		iss:   issuer
@@ -54,6 +76,7 @@ pub fn issue_access_token(key KeyPair, issuer string, subject string, audience s
 		nonce: nonce
 		acr:   acr
 		amr:   amr
+		extra: extra
 	})
 }
 
@@ -73,7 +96,14 @@ pub fn verify_access_token(key KeyPair, token string) !AccessClaims {
 	if header.alg != 'EdDSA' {
 		return error('idmesh: unsupported JWT algorithm')
 	}
-	claims := json2.decode[AccessClaims](base64.url_decode_str(parts[1]), json2.DecoderOptions{})!
+	payload := base64.url_decode_str(parts[1])
+	// Preserve plugin-provided claims alongside the protocol claims.
+	mut all := json2.decode[map[string]json2.Any](payload, json2.DecoderOptions{}) or { map[string]json2.Any{} }
+	for protocol_key in ['iss', 'sub', 'aud', 'exp', 'iat', 'jti', 'nonce', 'acr', 'amr'] {
+		all.delete(protocol_key)
+	}
+	mut claims := json2.decode[AccessClaims](payload, json2.DecoderOptions{})!
+	claims.extra = all
 	if claims.exp < time.unix_now() {
 		return error('idmesh: token expired')
 	}

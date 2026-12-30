@@ -34,6 +34,10 @@ v1 core implemented and tested:
   idempotent, sharing the same verification as the stream
 - JWE end-to-end content encryption (X25519 + HKDF-SHA256 + AES-256-GCM) with the
   X25519 public key published in discovery
+- Pluggable user-data projections: operators can override or extend user details
+  in `/userinfo`, the admin users API and access-token JWT claims, either
+  in-process (`UserDataPlugin`) or through an out-of-process HTTP plugin
+  (`user_data_plugin_url`)
 - HTTP layer served by veb; verified by `scripts/smoke.ps1`
 - Direct HTTPS with `tls_cert`/`tls_key` (verified with a self-signed
   certificate), or TLS terminated at Caddy/Nginx (configs in the parent repo)
@@ -57,6 +61,7 @@ idmesh/            the authority module (module idmesh)
   auth_jwt.v       signing and verifying access tokens
   auth_service.v   authentication and OAuth service layer
   federation.v     event log signing, peer tokens
+  user_data.v      pluggable user-data projections (/userinfo, admin, token)
   http.v           veb routes (OAuth, userinfo, admin, federation)
 cmd/idmeshd/       daemon
 cmd/idmeshctl/     control CLI (health check today, key/trust tools later)
@@ -107,7 +112,7 @@ The client secret is returned once. Then open `/oauth/authorize` with
 ## Tests
 
 ```sh
-v test idmesh        # store, crypto, OAuth service, federation, config (5 files)
+v test idmesh        # store, crypto, OAuth service, federation, config, plugins (17 files)
 ```
 
 The HTTP layer is covered by the smoke script (Windows) and the curl commands

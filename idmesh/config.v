@@ -44,6 +44,8 @@ pub mut:
 	sms_api_key               string
 	auth_plugin_url           string
 	auth_plugin_secret        string
+	user_data_plugin_url      string
+	user_data_plugin_secret   string
 	sync_interval_seconds     i64
 	demo                      bool
 }
@@ -79,6 +81,8 @@ pub fn load_config(path string) !Config {
 	config.sms_api_key = env_or(config.sms_api_key, 'IDMESH_SMS_API_KEY')
 	config.auth_plugin_url = env_or(config.auth_plugin_url, 'IDMESH_AUTH_PLUGIN_URL')
 	config.auth_plugin_secret = env_or(config.auth_plugin_secret, 'IDMESH_AUTH_PLUGIN_SECRET')
+	config.user_data_plugin_url = env_or(config.user_data_plugin_url, 'IDMESH_USER_DATA_PLUGIN_URL')
+	config.user_data_plugin_secret = env_or(config.user_data_plugin_secret, 'IDMESH_USER_DATA_PLUGIN_SECRET')
 	sync_env := os.getenv('IDMESH_SYNC_INTERVAL_SECONDS')
 	if sync_env != '' {
 		config.sync_interval_seconds = sync_env.i64()
