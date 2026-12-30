@@ -7,6 +7,7 @@ module idmesh
 import crypto.sha256
 import encoding.base64
 import json2
+import net.urllib
 import time
 
 // Service bundles the store, the node key and the configuration.
@@ -249,6 +250,64 @@ pub fn (mut svc Service) revoke(token string) ! {
 	hash := hash_token(token)
 	svc.store.find_refresh_token(hash) or { return }
 	svc.store.revoke_refresh_token(hash)!
+}
+
+// PasswordResetResult is returned by send_password_reset.
+pub struct PasswordResetResult {
+pub:
+	sent bool
+}
+
+// set_user_password sets an explicit password for a user, revoking any
+// outstanding password reset links and refresh tokens.
+pub fn (mut svc Service) set_user_password(user_id string, password string) ! {
+	if password.len < 8 {
+		return error('idmesh: password must be at least 8 characters')
+	}
+	user := svc.store.find_user_by_id(user_id)!
+	hash := hash_password(password)!
+	svc.store.set_password_hash(user.id, hash)!
+	svc.store.revoke_password_resets(user.id)!
+}
+
+// generate_user_password creates a strong temporary password, stores its hash
+// and returns the plaintext once.
+pub fn (mut svc Service) generate_user_password(user_id string) !string {
+	user := svc.store.find_user_by_id(user_id)!
+	password, hash := generate_password_hash()!
+	svc.store.set_password_hash(user.id, hash)!
+	svc.store.revoke_password_resets(user.id)!
+	return password
+}
+
+// send_password_reset issues a one-time reset link through the configured
+// notifier. Returns false when the user has no email address.
+pub fn (mut svc Service) send_password_reset(user_id string) !bool {
+	user := svc.store.find_user_by_id(user_id)!
+	if user.email == '' {
+		return false
+	}
+	token := random_token()!
+	svc.store.create_password_reset(hash_token(token), user.id, time.unix_now() + 900)!
+	link := '${svc.base_url()}/oauth/password-reset?token=${urllib.query_escape(token)}'
+	svc.notify(Message{
+		channel: 'email'
+		to:      user.email
+		subject: 'Reset your idmesh password'
+		body:    'Open this link to set a new password (valid for 15 minutes): ${link}'
+	})
+	return true
+}
+
+// consume_password_reset consumes a reset token and sets the new password.
+pub fn (mut svc Service) consume_password_reset(token string, password string) ! {
+	if password.len < 8 {
+		return error('idmesh: password must be at least 8 characters')
+	}
+	user_id := svc.store.take_password_reset(hash_token(token))!
+	hash := hash_password(password)!
+	svc.store.set_password_hash(user_id, hash)!
+	svc.store.revoke_password_resets(user_id)!
 }
 
 // userinfo verifies an access token and returns the projected user claims.

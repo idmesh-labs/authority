@@ -68,6 +68,23 @@ pub fn (mut s Store) list_peers() ![]Peer {
 	return rows.map(peer_from_row(it))
 }
 
+// find_peer returns one peer by node id.
+pub fn (mut s Store) find_peer(node_id string) !Peer {
+	rows := s.db.exec('SELECT node_id, url, trust, sync_mode, push_transport, status, last_seen FROM peers WHERE node_id = ${q(node_id)} LIMIT 1;')!
+	if rows.len == 0 {
+		return error('idmesh: peer not found')
+	}
+	return peer_from_row(rows[0])
+}
+
+// update_peer updates the mutable fields of an existing peer.
+pub fn (mut s Store) update_peer(peer Peer) !Peer {
+	s.db.exec('UPDATE peers SET url = ${q(peer.url)}, trust = ${q(peer.trust)},
+		sync_mode = ${q(peer.sync_mode)}, push_transport = ${q(peer.push_transport)},
+		status = ${q(peer.status)} WHERE node_id = ${q(peer.node_id)};')!
+	return s.find_peer(peer.node_id)
+}
+
 // remove_peer deletes a peer and revokes its tokens.
 pub fn (mut s Store) remove_peer(node_id string) ! {
 	s.db.exec('DELETE FROM peers WHERE node_id = ${q(node_id)};')!

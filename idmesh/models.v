@@ -18,7 +18,7 @@ pub mut:
 
 // Client is a relying system registered on this authority.
 pub struct Client {
-pub:
+pub mut:
 	client_id     string
 	name          string
 	secret_hash   string

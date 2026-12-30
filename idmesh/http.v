@@ -576,6 +576,167 @@ pub fn (mut app App) admin_create_user(mut ctx Context) veb.Result {
 	return ctx.send_response_to_client('application/json', json2.encode(app.svc.project_admin_user(user), json2.EncoderOptions{}))
 }
 
+struct UpdateUserInput {
+	display_name string
+	email        string
+	status       string
+}
+
+struct PasswordInput {
+	mode     string
+	password string
+}
+
+struct GeneratedPasswordResponse {
+	password string
+}
+
+struct ResetLinkResponse {
+	sent bool
+}
+
+@['/admin/v1/users/:uid'; get]
+pub fn (mut app App) admin_get_user(mut ctx Context, uid string) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	user := app.svc.store.find_user_by_id(uid) or {
+		return error_result(mut ctx, .not_found, 'not_found', err.msg())
+	}
+	return ctx.send_response_to_client('application/json', json2.encode(app.svc.project_admin_user(user), json2.EncoderOptions{}))
+}
+
+@['/admin/v1/users/:uid'; patch]
+pub fn (mut app App) admin_update_user(mut ctx Context, uid string) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	mut user := app.svc.store.find_user_by_id(uid) or {
+		return error_result(mut ctx, .not_found, 'not_found', err.msg())
+	}
+	input := ctx.bind[UpdateUserInput]() or {
+		return error_result(mut ctx, .bad_request, 'invalid_request', err.msg())
+	}
+	user.display_name = input.display_name
+	user.email = input.email
+	if input.status in ['active', 'disabled'] {
+		user.status = input.status
+	}
+	updated := app.svc.store.update_user(user) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	app.svc.store.audit(AuditRecord{
+		actor:   'admin'
+		action:  'user.update'
+		target:  updated.fqid
+		outcome: 'success'
+	}) or {}
+	return ctx.send_response_to_client('application/json', json2.encode(app.svc.project_admin_user(updated), json2.EncoderOptions{}))
+}
+
+@['/admin/v1/users/:uid'; delete]
+pub fn (mut app App) admin_delete_user(mut ctx Context, uid string) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	user := app.svc.store.find_user_by_id(uid) or {
+		return error_result(mut ctx, .not_found, 'not_found', err.msg())
+	}
+	app.svc.store.delete_user(uid) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	payload := '{"fqid":"${user.fqid}"}'
+	append_event(mut app.svc.store, app.svc.key, app.svc.config.node_id, 'user.delete', payload) or {}
+	app.svc.store.audit(AuditRecord{
+		actor:   'admin'
+		action:  'user.delete'
+		target:  user.fqid
+		outcome: 'success'
+	}) or {}
+	return ctx.json(StatusResponse{ status: 'ok', storage: 'sqlite' })
+}
+
+@['/admin/v1/users/:uid/password'; post]
+pub fn (mut app App) admin_user_password(mut ctx Context, uid string) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	input := ctx.bind[PasswordInput]() or {
+		return error_result(mut ctx, .bad_request, 'invalid_request', err.msg())
+	}
+	match input.mode {
+		'generate' {
+			password := app.svc.generate_user_password(uid) or {
+				return error_result(mut ctx, .not_found, 'not_found', err.msg())
+			}
+			app.svc.store.audit(AuditRecord{
+				actor:   'admin'
+				action:  'user.password.generate'
+				target:  uid
+				outcome: 'success'
+			}) or {}
+			return ctx.json(GeneratedPasswordResponse{ password: password })
+		}
+		'reset_link' {
+			sent := app.svc.send_password_reset(uid) or {
+				return error_result(mut ctx, .not_found, 'not_found', err.msg())
+			}
+			return ctx.json(ResetLinkResponse{ sent: sent })
+		}
+		'', 'set' {
+			app.svc.set_user_password(uid, input.password) or {
+				return error_result(mut ctx, .bad_request, 'invalid_request', err.msg())
+			}
+			app.svc.store.audit(AuditRecord{
+				actor:   'admin'
+				action:  'user.password.set'
+				target:  uid
+				outcome: 'success'
+			}) or {}
+			return ctx.json(StatusResponse{ status: 'ok', storage: 'sqlite' })
+		}
+		else {
+			return error_result(mut ctx, .bad_request, 'invalid_request', 'unknown password mode')
+		}
+	}
+}
+
+fn password_reset_page(token string, error_text string) string {
+	error_html := if error_text == '' {
+		''
+	} else {
+		'<p class="error">${html_escape_text(error_text)}</p>'
+	}
+	return '<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Set a new password</title>
+<style>body{font-family:system-ui,sans-serif;max-width:360px;margin:10vh auto;padding:0 1rem}
+input,button{width:100%;padding:.6rem;margin:.3rem 0;box-sizing:border-box}.error{color:#b00020}</style></head><body>
+<h1>Set a new password</h1>${error_html}
+<form method="post" action="/oauth/password-reset">
+<input type="hidden" name="token" value="${html_escape_text(token)}">
+<input name="password" type="password" placeholder="New password (min 8 characters)" required>
+<button type="submit">Update password</button>
+</form></body></html>'
+}
+
+@['/oauth/password-reset'; get]
+pub fn (mut app App) password_reset_form(mut ctx Context) veb.Result {
+	ctx.set_content_type('text/html; charset=utf-8')
+	return ctx.html(password_reset_page(ctx.query['token'] or { '' }, ''))
+}
+
+@['/oauth/password-reset'; post]
+pub fn (mut app App) password_reset_submit(mut ctx Context) veb.Result {
+	token := ctx.form['token'] or { '' }
+	password := ctx.form['password'] or { '' }
+	app.svc.consume_password_reset(token, password) or {
+		ctx.set_content_type('text/html; charset=utf-8')
+		return ctx.html(password_reset_page(token, err.msg()))
+	}
+	ctx.set_content_type('text/html; charset=utf-8')
+	return ctx.html('<p>Password updated. <a href="/oauth/authorize">Sign in</a></p>')
+}
+
 @['/admin/v1/clients'; get]
 pub fn (mut app App) admin_list_clients(mut ctx Context) veb.Result {
 	if !require_admin(app, admin_header(ctx)) {
@@ -625,6 +786,72 @@ pub fn (mut app App) admin_create_client(mut ctx Context) veb.Result {
 	})
 }
 
+struct UpdateClientInput {
+	name          string
+	redirect_uris []string
+	scopes        []string
+	require_mfa   bool
+}
+
+fn client_response_no_secret(client Client) ClientResponse {
+	return ClientResponse{
+		client_id:     client.client_id
+		name:          client.name
+		redirect_uris: client.redirect_uris
+		scopes:        client.scopes
+		require_mfa:   client.require_mfa
+	}
+}
+
+@['/admin/v1/clients/:client_id'; get]
+pub fn (mut app App) admin_get_client(mut ctx Context, client_id string) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	client := app.svc.store.find_client(client_id) or {
+		return error_result(mut ctx, .not_found, 'not_found', err.msg())
+	}
+	return ctx.json(client_response_no_secret(client))
+}
+
+@['/admin/v1/clients/:client_id'; patch]
+pub fn (mut app App) admin_update_client(mut ctx Context, client_id string) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	mut client := app.svc.store.find_client(client_id) or {
+		return error_result(mut ctx, .not_found, 'not_found', err.msg())
+	}
+	input := ctx.bind[UpdateClientInput]() or {
+		return error_result(mut ctx, .bad_request, 'invalid_request', err.msg())
+	}
+	client.name = input.name
+	client.redirect_uris = input.redirect_uris
+	client.scopes = input.scopes
+	client.require_mfa = input.require_mfa
+	updated := app.svc.store.update_client(client) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	return ctx.json(client_response_no_secret(updated))
+}
+
+@['/admin/v1/clients/:client_id'; delete]
+pub fn (mut app App) admin_delete_client(mut ctx Context, client_id string) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	app.svc.store.delete_client(client_id) or {
+		return error_result(mut ctx, .not_found, 'not_found', err.msg())
+	}
+	app.svc.store.audit(AuditRecord{
+		actor:   'admin'
+		action:  'client.delete'
+		target:  client_id
+		outcome: 'success'
+	}) or {}
+	return ctx.json(StatusResponse{ status: 'ok', storage: 'sqlite' })
+}
+
 @['/admin/v1/peers'; get]
 pub fn (mut app App) admin_list_peers(mut ctx Context) veb.Result {
 	if !require_admin(app, admin_header(ctx)) {
@@ -671,6 +898,99 @@ pub fn (mut app App) admin_add_peer(mut ctx Context) veb.Result {
 		status:  'ok'
 		storage: 'sqlite'
 	})
+}
+
+struct PeerResponseRow {
+	node_id        string
+	url            string
+	trust          string
+	sync_mode      string
+	push_transport string
+	status         string
+	last_seen      i64
+	has_token      bool
+}
+
+fn peer_response_row(mut store Store, peer Peer) PeerResponseRow {
+	has_token := if _ := store.peer_outbound_token(peer.node_id) { true } else { false }
+	return PeerResponseRow{
+		node_id:        peer.node_id
+		url:            peer.url
+		trust:          peer.trust
+		sync_mode:      peer.sync_mode
+		push_transport: peer.push_transport
+		status:         peer.status
+		last_seen:      peer.last_seen
+		has_token:      has_token
+	}
+}
+
+@['/admin/v1/peers/:node_id'; get]
+pub fn (mut app App) admin_get_peer(mut ctx Context, node_id string) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	peer := app.svc.store.find_peer(node_id) or {
+		return error_result(mut ctx, .not_found, 'not_found', err.msg())
+	}
+	return ctx.json(peer_response_row(mut app.svc.store, peer))
+}
+
+struct UpdatePeerInput {
+	url            string
+	trust          string
+	sync_mode      string
+	push_transport string
+	status         string
+}
+
+@['/admin/v1/peers/:node_id'; patch]
+pub fn (mut app App) admin_update_peer(mut ctx Context, node_id string) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	input := ctx.bind[UpdatePeerInput]() or {
+		return error_result(mut ctx, .bad_request, 'invalid_request', err.msg())
+	}
+	current := app.svc.store.find_peer(node_id) or {
+		return error_result(mut ctx, .not_found, 'not_found', err.msg())
+	}
+	mut peer := Peer{
+		node_id:        node_id
+		url:            if input.url == '' { current.url } else { input.url }
+		trust:          if input.trust == '' { current.trust } else { input.trust }
+		sync_mode:      if input.sync_mode == '' { current.sync_mode } else { input.sync_mode }
+		push_transport: if input.push_transport == '' {
+			current.push_transport
+		} else {
+			input.push_transport
+		}
+		status:         current.status
+	}
+	if input.status in ['pending', 'active', 'disabled'] {
+		peer.status = input.status
+	}
+	app.svc.store.update_peer(peer) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	return ctx.json(peer_response_row(mut app.svc.store, peer))
+}
+
+@['/admin/v1/peers/:node_id'; delete]
+pub fn (mut app App) admin_delete_peer(mut ctx Context, node_id string) veb.Result {
+	if !require_admin(app, admin_header(ctx)) {
+		return error_result(mut ctx, .unauthorized, 'unauthorized', 'X-Admin-Token required')
+	}
+	app.svc.store.remove_peer(node_id) or {
+		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
+	}
+	app.svc.store.audit(AuditRecord{
+		actor:   'admin'
+		action:  'peer.delete'
+		target:  node_id
+		outcome: 'success'
+	}) or {}
+	return ctx.json(StatusResponse{ status: 'ok', storage: 'sqlite' })
 }
 
 @['/admin/v1/peers/:node_id/token'; post]

@@ -83,12 +83,35 @@ Access tokens are EdDSA JWTs: `iss` (node id), `sub` (FQID), `aud` (client),
 | --- | --- | --- |
 | GET | `/admin/v1/users` | list (100) |
 | POST | `/admin/v1/users` | `{username, password, display_name, email}` |
+| GET | `/admin/v1/users/{uid}` | one user |
+| PATCH | `/admin/v1/users/{uid}` | `{display_name, email, status}` (`active`\|`disabled`) |
+| DELETE | `/admin/v1/users/{uid}` | deletes user, sessions, tokens and reset links |
+| POST | `/admin/v1/users/{uid}/password` | `{mode: "generate"\|"reset_link"}` or `{"password": "..."}`; `generate` returns `{password}` once, `reset_link` emails a one-time link |
 | POST | `/admin/v1/users/{uid}/mfa` | returns `{secret, otpauth_url}` |
 | POST | `/admin/v1/users/{uid}/mfa/verify` | form `code` |
 | GET/POST | `/admin/v1/clients` | `{client_id, name, redirect_uris, scopes, require_mfa}`; the secret is returned once |
+| GET | `/admin/v1/clients/{client_id}` | one client (no secret) |
+| PATCH | `/admin/v1/clients/{client_id}` | `{name, redirect_uris, scopes, require_mfa}` |
+| DELETE | `/admin/v1/clients/{client_id}` | deletes client and pending codes |
 | GET/POST | `/admin/v1/peers` | `{node_id, url, trust, sync_mode, push_transport, outbound_token}` |
+| GET | `/admin/v1/peers/{node_id}` | one peer plus `has_token` |
+| PATCH | `/admin/v1/peers/{node_id}` | `{url, trust, sync_mode, push_transport, status}` |
+| DELETE | `/admin/v1/peers/{node_id}` | deletes peer and revokes its tokens |
 | POST | `/admin/v1/peers/{node_id}/token` | returns `{peer_token, expires_at}` |
 | POST | `/admin/v1/peers/{node_id}/outbound-token` | form `token` (sealed at rest) |
+
+### Password reset flow
+
+`POST /admin/v1/users/{uid}/password` with `{"mode":"reset_link"}` creates a
+hashed one-time token (15-minute TTL) and delivers a link through the
+configured notifier:
+
+```
+GET  /oauth/password-reset?token=<token>     # form
+POST /oauth/password-reset                   # form: token, password (min 8 chars)
+```
+
+Setting or generating a password revokes outstanding reset links for that user.
 
 ### Federation API (peer token, scoped)
 

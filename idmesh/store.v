@@ -84,6 +84,9 @@ fn (mut s Store) migrate() ! {
 		'CREATE TABLE IF NOT EXISTS magic_links (
 			token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, auth_request_id TEXT NOT NULL,
 			expires_at INTEGER NOT NULL, consumed INTEGER NOT NULL DEFAULT 0)',
+		'CREATE TABLE IF NOT EXISTS password_resets (
+			token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
+			expires_at INTEGER NOT NULL, consumed INTEGER NOT NULL DEFAULT 0)',
 		'CREATE TABLE IF NOT EXISTS events (
 			seq INTEGER PRIMARY KEY AUTOINCREMENT, issuer TEXT NOT NULL, type TEXT NOT NULL,
 			iat TEXT NOT NULL, payload TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL,
@@ -196,6 +199,22 @@ pub fn (mut s Store) disable_user(user_id string) ! {
 	s.db.exec("UPDATE users SET status = 'disabled' WHERE id = ${q(user_id)};")!
 }
 
+// update_user updates the mutable profile fields and status of a user.
+pub fn (mut s Store) update_user(user User) !User {
+	s.db.exec('UPDATE users SET display_name = ${q(user.display_name)}, email = ${q(user.email)},
+		status = ${q(user.status)} WHERE id = ${q(user.id)};')!
+	return s.find_user_by_id(user.id)
+}
+
+// delete_user removes a user and revokes their sessions and tokens.
+pub fn (mut s Store) delete_user(user_id string) ! {
+	s.db.exec('DELETE FROM sessions WHERE user_id = ${q(user_id)};')!
+	s.db.exec('DELETE FROM refresh_tokens WHERE user_id = ${q(user_id)};')!
+	s.db.exec('DELETE FROM magic_links WHERE user_id = ${q(user_id)};')!
+	s.db.exec('DELETE FROM password_resets WHERE user_id = ${q(user_id)};')!
+	s.db.exec('DELETE FROM users WHERE id = ${q(user_id)};')!
+}
+
 // --- clients ---
 
 // create_client inserts a relying system.
@@ -231,6 +250,20 @@ pub fn (mut s Store) find_client(client_id string) !Client {
 pub fn (mut s Store) list_clients() ![]Client {
 	rows := s.db.exec('SELECT client_id, name, secret_hash, redirect_uris, scopes, require_mfa FROM clients ORDER BY client_id;')!
 	return rows.map(client_from_row(it))
+}
+
+// update_client updates the mutable fields of a client. The secret is unchanged.
+pub fn (mut s Store) update_client(client Client) !Client {
+	s.db.exec('UPDATE clients SET name = ${q(client.name)}, redirect_uris = ${q(client.redirect_uris.join(' '))},
+		scopes = ${q(client.scopes.join(' '))}, require_mfa = ${int(client.require_mfa)} WHERE client_id = ${q(client.client_id)};')!
+	return s.find_client(client.client_id)
+}
+
+// delete_client removes a client and its pending authorization codes.
+pub fn (mut s Store) delete_client(client_id string) ! {
+	s.db.exec('DELETE FROM auth_requests WHERE client_id = ${q(client_id)};')!
+	s.db.exec('DELETE FROM auth_codes WHERE client_id = ${q(client_id)};')!
+	s.db.exec('DELETE FROM clients WHERE client_id = ${q(client_id)};')!
 }
 
 // --- sessions ---
