@@ -95,6 +95,15 @@ fn claim_str(m map[string]json2.Any, key string) string {
 	return val.str()
 }
 
+fn claim_map_str(m map[string]json2.Any, outer string, key string) string {
+	raw := claim_str(m, outer)
+	if raw == '' {
+		return ''
+	}
+	nested := json2.decode[map[string]json2.Any](raw, json2.DecoderOptions{}) or { return '' }
+	return claim_str(nested, key)
+}
+
 fn test_in_process_user_data_plugin_all_surfaces() ! {
 	mut svc, mut store := new_user_data_test_service()!
 	defer {
@@ -159,14 +168,14 @@ fn test_http_user_data_plugin_contract_and_fallback() ! {
 	// A failing plugin falls back to the base claims.
 	state.status = 500
 	fallback := svc.project_admin_user(user)
-	assert claim_str(fallback, 'display_name') == 'Alice'
+	assert claim_map_str(fallback, 'additional', 'name') == 'Alice'
 	assert 'department' !in fallback
 
 	state.status = 200
 	state.body = 'not-json'
-	assert claim_str(svc.project_admin_user(user), 'display_name') == 'Alice'
+	assert claim_map_str(svc.project_admin_user(user), 'additional', 'name') == 'Alice'
 	state.body = 'null'
-	assert claim_str(svc.project_admin_user(user), 'display_name') == 'Alice'
+	assert claim_map_str(svc.project_admin_user(user), 'additional', 'name') == 'Alice'
 }
 
 fn test_failing_in_process_plugin_falls_back() ! {
@@ -176,5 +185,5 @@ fn test_failing_in_process_plugin_falls_back() ! {
 	}
 	svc.user_data_plugin = FailingUserDataPlugin{}
 	user := svc.store.find_user_by_username('alice')!
-	assert claim_str(svc.project_admin_user(user), 'display_name') == 'Alice'
+	assert claim_map_str(svc.project_admin_user(user), 'additional', 'name') == 'Alice'
 }
