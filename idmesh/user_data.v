@@ -136,25 +136,28 @@ pub fn (svc &Service) project_user_data(ctx UserDataContext) map[string]json2.An
 }
 
 // base_userinfo_claims builds the default /userinfo claims for a user.
+// `name` and arbitrary attributes live inside `additional`; `avatar` is also
+// exposed flat for convenience.
 pub fn base_userinfo_claims(user User) map[string]json2.Any {
 	return {
 		'sub':            json2.Any(user.fqid)
-		'name':           json2.Any(user.display_name)
 		'email':          json2.Any(user.email)
 		'email_verified': json2.Any(user.email != '')
+		'avatar':         json2.Any(user.additional_avatar())
+		'additional':     json2.Any(user_additional_response(user))
 	}
 }
 
 // base_admin_user_claims builds the default admin API projection for a user.
 pub fn base_admin_user_claims(user User) map[string]json2.Any {
 	return {
-		'uid':          json2.Any(user.id)
-		'fqid':         json2.Any(user.fqid)
-		'username':     json2.Any(user.username)
-		'display_name': json2.Any(user.display_name)
-		'email':        json2.Any(user.email)
-		'status':       json2.Any(user.status)
-		'mfa_enabled':  json2.Any(user.mfa_enabled)
+		'uid':         json2.Any(user.id)
+		'fqid':        json2.Any(user.fqid)
+		'username':    json2.Any(user.username)
+		'email':       json2.Any(user.email)
+		'status':      json2.Any(user.status)
+		'mfa_enabled': json2.Any(user.mfa_enabled)
+		'additional':  json2.Any(user_additional_response(user))
 	}
 }
 
@@ -164,9 +167,10 @@ pub fn base_admin_user_claims(user User) map[string]json2.Any {
 pub fn base_token_claims(user User) map[string]json2.Any {
 	return {
 		'sub':                json2.Any(user.fqid)
-		'name':               json2.Any(user.display_name)
 		'email':              json2.Any(user.email)
 		'email_verified':     json2.Any(user.email != '')
 		'preferred_username': json2.Any(user.username)
+		'avatar':             json2.Any(user.additional_avatar())
+		'additional':         json2.Any(user_additional_response(user))
 	}
 }

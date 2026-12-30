@@ -109,7 +109,9 @@ fn test_full_oauth_flow() ! {
 	assert claims.nonce == 'nonce-1'
 	info := svc.userinfo(tokens.access_token)!
 	assert (info['sub'] or { json2.Any('') }).str() == 'alice@idm:s1.corp'
-	assert (info['name'] or { json2.Any('') }).str() == 'Alice'
+	additional := json2.decode[map[string]json2.Any]((info['additional'] or { json2.Any('{}') }).str(), json2.DecoderOptions{}) or { map[string]json2.Any{} }
+	assert (additional['name'] or { json2.Any('') }).str() == 'Alice'
+	assert 'avatar' in additional
 	assert (info['email_verified'] or { json2.Any(false) }).bool()
 	// The code is single use.
 	svc.exchange_code(code, verifier, 'shop', 'http://shop/cb') or {

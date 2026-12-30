@@ -1,5 +1,6 @@
 module idmesh
 
+import json2
 import os
 
 fn test_admin_crud_and_password_reset() ! {
@@ -33,10 +34,23 @@ fn test_admin_crud_and_password_reset() ! {
 		redirect_uris: ['http://shop/cb']
 	})!
 
-	// User update + generate password
-	user.display_name = 'Alice B'
+	// User update + additional data + generate password
+	user.additional = default_additional({
+		'name':       json2.Any('Alice B')
+		'avatar':     json2.Any('https://img.local/a.png')
+		'department': json2.Any('sales')
+	})
 	updated := svc.store.update_user(user)!
-	assert updated.display_name == 'Alice B'
+	assert updated.additional_name() == 'Alice B'
+	assert updated.additional_avatar() == 'https://img.local/a.png'
+	reloaded := svc.store.find_user_by_id('u1')!
+	assert (reloaded.additional['department'] or { json2.Any('') }).str() == 'sales'
+	assert 'avatar' in reloaded.additional
+	assert 'name' !in base_userinfo_claims(reloaded)
+	assert 'name' !in base_admin_user_claims(reloaded)
+	info_additional := json2.decode[map[string]json2.Any]((base_userinfo_claims(reloaded)['additional'] or { json2.Any('{}') }).str(), json2.DecoderOptions{}) or { map[string]json2.Any{} }
+	assert (info_additional['name'] or { json2.Any('') }).str() == 'Alice B'
+	assert (base_userinfo_claims(reloaded)['avatar'] or { json2.Any('') }).str() == 'https://img.local/a.png'
 	generated := svc.generate_user_password('u1')!
 	assert generated.len >= 12
 	assert svc.authenticate('alice', generated, '') or { panic(err) }.username == 'alice'

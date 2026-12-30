@@ -1,19 +1,24 @@
 // Domain models of an idmesh authority.
 module idmesh
 
+import json2
+
 // User is a local account. FQID is `username@node_id`.
+// additional is a JSON object of user-defined attributes. It always contains
+// the predefined keys "name" and "avatar" (empty string when unset).
 pub struct User {
 pub mut:
 	id            string
 	fqid          string
 	username      string
-	display_name  string
+	display_name  string // legacy column, kept for DB compatibility
 	email         string
 	status        string // active | disabled
 	password_hash string
 	totp_secret   string
 	mfa_enabled   bool
 	created_at    i64
+	additional    map[string]json2.Any
 }
 
 // Client is a relying system registered on this authority.

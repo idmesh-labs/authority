@@ -11,9 +11,23 @@ data passes through a `UserDataPlugin` (`idmesh/user_data.v`), selected by
 
 | Surface | Applies to | Default fields |
 | --- | --- | --- |
-| `userinfo` | `GET /userinfo` | `sub`, `name`, `email`, `email_verified` |
-| `token` | extra claims in the signed access token | `sub`, `name`, `email`, `email_verified`, `preferred_username` |
-| `admin` | `GET/POST /admin/v1/users` | `uid`, `fqid`, `username`, `display_name`, `email`, `status`, `mfa_enabled` |
+| `userinfo` | `GET /userinfo` | `sub`, `email`, `email_verified`, `avatar`, `additional` |
+| `token` | extra claims in the signed access token | `sub`, `email`, `email_verified`, `preferred_username`, `avatar`, `additional` |
+| `admin` | `GET/POST/PATCH /admin/v1/users` | `uid`, `fqid`, `username`, `email`, `status`, `mfa_enabled`, `additional` |
+
+### Additional user data
+
+Every user has an `additional` JSON object with two predefined keys, `name`
+and `avatar` (both empty strings by default). It can hold any additional JSON
+fields chosen by the operator, such as `department`, `locale` or `phone`.
+`name` moved from the old top-level `display_name` into `additional.name`;
+`display_name` is no longer emitted in user projections, and existing databases
+are migrated on startup by copying `display_name` into `additional.name`.
+
+`additional` is editable through `POST /admin/v1/users` and
+`PATCH /admin/v1/users/{uid}` and visible in admin responses, `/userinfo`,
+access-token JWT claims, and the `user` object passed to a user-data plugin.
+The flat `avatar` field mirrors `additional.avatar` for convenience.
 
 The plugin receives the stored `user` record, the `base` claims map, `surface`,
 `client_id` (for `token`/`userinfo`) and `node_id`, and returns a JSON object of
@@ -82,9 +96,9 @@ Access tokens are EdDSA JWTs: `iss` (node id), `sub` (FQID), `aud` (client),
 | Method | Path | Body / notes |
 | --- | --- | --- |
 | GET | `/admin/v1/users` | list (100) |
-| POST | `/admin/v1/users` | `{username, password, display_name, email}` |
+| POST | `/admin/v1/users` | `{username, password, email, additional}` (`display_name` accepted for compatibility) |
 | GET | `/admin/v1/users/{uid}` | one user |
-| PATCH | `/admin/v1/users/{uid}` | `{display_name, email, status}` (`active`\|`disabled`) |
+| PATCH | `/admin/v1/users/{uid}` | `{additional, email, status}` (`active`\|`disabled`) |
 | DELETE | `/admin/v1/users/{uid}` | deletes user, sessions, tokens and reset links |
 | POST | `/admin/v1/users/{uid}/password` | `{mode: "generate"\|"reset_link"}` or `{"password": "..."}`; `generate` returns `{password}` once, `reset_link` emails a one-time link |
 | POST | `/admin/v1/users/{uid}/mfa` | returns `{secret, otpauth_url}` |

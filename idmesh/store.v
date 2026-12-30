@@ -4,6 +4,7 @@
 module idmesh
 
 import db.sqlite
+import json2
 import time
 
 // Store wraps the SQLite connection.
@@ -52,7 +53,7 @@ fn (mut s Store) migrate() ! {
 			display_name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '',
 			status TEXT NOT NULL DEFAULT 'active', password_hash TEXT NOT NULL DEFAULT '',
 			totp_secret TEXT NOT NULL DEFAULT '', mfa_enabled INTEGER NOT NULL DEFAULT 0,
-			created_at INTEGER NOT NULL)",
+			created_at INTEGER NOT NULL, additional TEXT NOT NULL DEFAULT '{}')",
 		"CREATE TABLE IF NOT EXISTS clients (
 			client_id TEXT PRIMARY KEY, name TEXT NOT NULL, secret_hash TEXT NOT NULL DEFAULT '',
 			redirect_uris TEXT NOT NULL DEFAULT '', scopes TEXT NOT NULL DEFAULT '',
@@ -112,6 +113,11 @@ fn (mut s Store) migrate() ! {
 		s.db.exec(statement)!
 	}
 	// Forward-only column migrations for databases created before the column.
+	user_columns_info := s.db.exec('PRAGMA table_info(users);')!
+	if !user_columns_info.any(row_str(it, 1) == 'additional') {
+		s.db.exec("ALTER TABLE users ADD COLUMN additional TEXT NOT NULL DEFAULT '{}';")!
+		s.db.exec("UPDATE users SET additional = json_object('name', display_name, 'avatar', '') WHERE additional = '' OR additional IS NULL;")!
+	}
 	peer_columns := s.db.exec('PRAGMA table_info(peers);')!
 	if !peer_columns.any(row_str(it, 1) == 'outbound_token') {
 		s.db.exec("ALTER TABLE peers ADD COLUMN outbound_token TEXT NOT NULL DEFAULT '';")!
@@ -127,15 +133,24 @@ fn (mut s Store) migrate() ! {
 
 // --- users ---
 
-// create_user inserts a user.
+// create_user inserts a user, storing the additional attributes JSON object.
 pub fn (mut s Store) create_user(user User) !User {
-	s.db.exec('INSERT INTO users (id, fqid, username, display_name, email, status, password_hash, totp_secret, mfa_enabled, created_at)
-		VALUES (${q(user.id)}, ${q(user.fqid)}, ${q(user.username)}, ${q(user.display_name)}, ${q(user.email)}, ${q(user.status)}, ${q(user.password_hash)}, ${q(user.totp_secret)}, ${int(user.mfa_enabled)}, ${user.created_at});')!
-	return user
+	mut stored := user
+	mut additional := default_additional(user.additional)
+	name_val := additional['name'] or { json2.Any('') }
+	if name_val.str() == '' && user.display_name != '' {
+		additional['name'] = json2.Any(user.display_name)
+	}
+	stored.additional = additional
+	stored.display_name = stored.additional_name()
+	s.db.exec('INSERT INTO users (id, fqid, username, display_name, email, status, password_hash, totp_secret, mfa_enabled, created_at, additional)
+		VALUES (${q(stored.id)}, ${q(stored.fqid)}, ${q(stored.username)}, ${q(stored.display_name)}, ${q(stored.email)}, ${q(stored.status)}, ${q(stored.password_hash)}, ${q(stored.totp_secret)}, ${int(stored.mfa_enabled)}, ${stored.created_at}, ${q(encode_additional(additional))});')!
+	return stored
 }
 
 fn user_from_row(row sqlite.Row) User {
-	return User{
+	additional := parse_additional(row_str(row, 10))
+	mut u := User{
 		id:            row_str(row, 0)
 		fqid:          row_str(row, 1)
 		username:      row_str(row, 2)
@@ -146,10 +161,13 @@ fn user_from_row(row sqlite.Row) User {
 		totp_secret:   row_str(row, 7)
 		mfa_enabled:   row_str(row, 8) == '1'
 		created_at:    row_int(row, 9)
+		additional:    additional
 	}
+	u.display_name = u.additional_name()
+	return u
 }
 
-const user_columns = 'id, fqid, username, display_name, email, status, password_hash, totp_secret, mfa_enabled, created_at'
+const user_columns = additional_columns
 
 // find_user_by_username returns a user or an error when absent.
 pub fn (mut s Store) find_user_by_username(username string) !User {
@@ -201,8 +219,15 @@ pub fn (mut s Store) disable_user(user_id string) ! {
 
 // update_user updates the mutable profile fields and status of a user.
 pub fn (mut s Store) update_user(user User) !User {
-	s.db.exec('UPDATE users SET display_name = ${q(user.display_name)}, email = ${q(user.email)},
-		status = ${q(user.status)} WHERE id = ${q(user.id)};')!
+	mut additional := default_additional(user.additional)
+	name_val := additional['name'] or { json2.Any('') }
+	if name_val.str() == '' {
+		additional['name'] = json2.Any(user.display_name)
+	}
+	tmp := User{ display_name: user.display_name, additional: additional }
+	additional_name_str := tmp.additional_name()
+	s.db.exec('UPDATE users SET display_name = ${q(additional_name_str)}, email = ${q(user.email)},
+		status = ${q(user.status)}, additional = ${q(encode_additional(additional))} WHERE id = ${q(user.id)};')!
 	return s.find_user_by_id(user.id)
 }
 

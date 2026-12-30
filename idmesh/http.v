@@ -85,6 +85,7 @@ pub:
 	display_name string
 	email        string
 	password     string
+	additional   map[string]json2.Any
 }
 
 // ClientResponse is the public view of a client.
@@ -554,6 +555,11 @@ pub fn (mut app App) admin_create_user(mut ctx Context) veb.Result {
 	hash := hash_password(input.password) or {
 		return error_result(mut ctx, .internal_server_error, 'server_error', err.msg())
 	}
+	mut additional := default_additional(input.additional)
+	name_val := additional['name'] or { json2.Any('') }
+	if name_val.str() == '' && input.display_name != '' {
+		additional['name'] = json2.Any(input.display_name)
+	}
 	user := app.svc.store.create_user(User{
 		id:            random_token() or { '' }
 		fqid:          '${input.username}@${app.svc.config.node_id}'
@@ -563,6 +569,7 @@ pub fn (mut app App) admin_create_user(mut ctx Context) veb.Result {
 		status:        'active'
 		password_hash: hash
 		created_at:    time.unix_now()
+		additional:    additional
 	}) or {
 		return error_result(mut ctx, .conflict, 'conflict', err.msg())
 	}
@@ -580,6 +587,7 @@ struct UpdateUserInput {
 	display_name string
 	email        string
 	status       string
+	additional   map[string]json2.Any
 }
 
 struct PasswordInput {
@@ -617,6 +625,12 @@ pub fn (mut app App) admin_update_user(mut ctx Context, uid string) veb.Result {
 	input := ctx.bind[UpdateUserInput]() or {
 		return error_result(mut ctx, .bad_request, 'invalid_request', err.msg())
 	}
+	mut additional := default_additional(input.additional)
+	name_val := additional['name'] or { json2.Any('') }
+	if name_val.str() == '' && input.display_name != '' {
+		additional['name'] = json2.Any(input.display_name)
+	}
+	user.additional = additional
 	user.display_name = input.display_name
 	user.email = input.email
 	if input.status in ['active', 'disabled'] {
